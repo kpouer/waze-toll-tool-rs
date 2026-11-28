@@ -1,4 +1,7 @@
 use crate::gui::toll_explorer::TollExplorer;
+use crate::name_normalizer_service::NameNormalizerService;
+use crate::price_catalogs::PriceCatalogs;
+use std::sync::Arc;
 
 /// Zone de texte multi-lignes qui remplit tout l'espace disponible.
 pub fn text_area(ui: &mut egui::Ui, id: &str, text: &mut String) {
@@ -44,12 +47,14 @@ impl TollApp {
             }
         }
         egui_glass::set_backdrop(&cc.egui_ctx, rs, &wallpaper); // what the glass refracts
+        let price_catalogs = Arc::new(PriceCatalogs::default());
+        let name_normalizer_service = Arc::new(NameNormalizerService::default());
         Self {
             page: Page::default(),
             top_left: String::new(),
             bottom_left: String::new(),
             right: String::new(),
-            toll_explorer: TollExplorer::default(),
+            toll_explorer: TollExplorer::new(price_catalogs, name_normalizer_service),
         }
     }
 

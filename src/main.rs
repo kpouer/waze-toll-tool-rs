@@ -3,6 +3,8 @@ use toll_app::TollApp;
 
 mod toll_app;
 pub mod gui;
+mod price_catalogs;
+mod name_normalizer_service;
 
 fn main() -> eframe::Result {
     env_logger::init();
