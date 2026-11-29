@@ -1,5 +1,6 @@
 use crate::name_normalizer_service::NameNormalizerService;
-use crate::price_catalogs::{PriceCatalogs, PriceItem};
+use crate::price_catalogs::price_item::PriceItem;
+use crate::price_catalogs::PriceCatalogs;
 use egui::{Response, Ui, Widget};
 use std::sync::Arc;
 
@@ -32,15 +33,15 @@ impl TollExplorer {
             return format!("Unsupported country {}", self.country);
         };
 
-        let price_items = price_catalog.prices.keys();
+        let price_items = price_catalog.prices.values();
         self.dump_price_items(price_items)
     }
 
-    pub(crate) fn dump_price_items<'a>(&self, price_items: impl Iterator<Item = &'a PriceItem>) -> String {
+    fn dump_price_items<'a>(&self, price_items: impl Iterator<Item = &'a PriceItem>) -> String {
         let mut builder = String::with_capacity(2000000);
         for price_item in price_items {
             builder.push_str(&format!(
-                "{}\t{}\tCar : {} ({}) {}\tMoto : {} ({}) {}\n",
+                "{}\t{}\tCar : {} ({}) {:?}\tMoto : {} ({}) {:?}\n",
                 self.name_normalizer_service.print_key(&price_item.entry),
                 self.name_normalizer_service.print_key(&price_item.exit),
                 price_item.get_car_price(),

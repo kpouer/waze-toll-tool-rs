@@ -47,7 +47,7 @@ impl TollApp {
             }
         }
         egui_glass::set_backdrop(&cc.egui_ctx, rs, &wallpaper); // what the glass refracts
-        let price_catalogs = Arc::new(PriceCatalogs::default());
+        let price_catalogs = Arc::new(PriceCatalogs::new());
         let name_normalizer_service = Arc::new(NameNormalizerService::default());
         Self {
             page: Page::default(),
