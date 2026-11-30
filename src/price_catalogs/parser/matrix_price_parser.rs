@@ -38,8 +38,7 @@ impl<'a> MatrixPriceParser<'a> {
             let line_token = &line_tokens[row];
             let entry = line_token[0];
             for column in 1..line_token.len() {
-                let exit = header_line_tokens
-                    .get(column)?;
+                let exit = header_line_tokens.get(column)?;
                 let value = line_token
                     .get(column)?
                     .parse::<f32>()

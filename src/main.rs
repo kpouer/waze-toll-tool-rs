@@ -1,10 +1,10 @@
 use eframe::egui;
 use toll_app::TollApp;
 
-mod toll_app;
 pub mod gui;
-mod price_catalogs;
 mod name_normalizer_service;
+mod price_catalogs;
+mod toll_app;
 
 fn main() -> eframe::Result {
     env_logger::init();

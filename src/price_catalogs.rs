@@ -1,14 +1,14 @@
+use crate::name_normalizer_service::NameNormalizerService;
 use price_catalog::PriceCatalog;
 use std::collections::HashMap;
 use std::fs;
-use crate::name_normalizer_service::NameNormalizerService;
 
-mod category_price;
-pub(crate) mod price_item;
-mod price_catalog;
-mod folder_definition;
 mod category;
+mod category_price;
+mod folder_definition;
 pub mod parser;
+mod price_catalog;
+pub(crate) mod price_item;
 
 #[derive(Default)]
 pub(crate) struct PriceCatalogs {
@@ -38,4 +38,3 @@ impl PriceCatalogs {
         Ok(catalogs)
     }
 }
-

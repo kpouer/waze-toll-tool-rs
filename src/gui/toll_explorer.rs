@@ -3,8 +3,37 @@ use crate::name_normalizer_service::NameNormalizerService;
 use crate::price_catalogs::PriceCatalogs;
 use crate::price_catalogs::price_item::PriceItem;
 use egui::{ComboBox, Response, Ui, Widget};
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::sync::Arc;
+
+/// Column used to sort the explorer table.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SortColumn {
+    Entry,
+    Exit,
+    CarPrice,
+    CarYear,
+    MotorcyclePrice,
+    MotorcycleYear,
+}
+
+impl SortColumn {
+    /// Ascending comparison of two items on this column, ties broken by (entry, exit).
+    fn compare(self, a: &PriceItem, b: &PriceItem) -> Ordering {
+        let ordering = match self {
+            SortColumn::Entry => a.entry.cmp(&b.entry),
+            SortColumn::Exit => a.exit.cmp(&b.exit),
+            SortColumn::CarPrice => a.get_car_price().total_cmp(&b.get_car_price()),
+            SortColumn::CarYear => a.get_car_year().cmp(&b.get_car_year()),
+            SortColumn::MotorcyclePrice => a
+                .get_motorcycle_price()
+                .total_cmp(&b.get_motorcycle_price()),
+            SortColumn::MotorcycleYear => a.get_motorcycle_year().cmp(&b.get_motorcycle_year()),
+        };
+        ordering.then_with(|| (&a.entry, &a.exit).cmp(&(&b.entry, &b.exit)))
+    }
+}
 
 pub(crate) struct TollExplorer {
     country: String,
@@ -18,8 +47,9 @@ pub(crate) struct TollExplorer {
     candidates_key: Option<(String, String)>,
     price_catalogs: Arc<PriceCatalogs>,
     name_normalizer_service: Arc<NameNormalizerService>,
+    sort_column: SortColumn,
+    /// Descending order: the items are kept sorted ascending and displayed reversed.
     reversed: bool,
-    scroll_to_row_slider: usize,
     scroll_to_row: Option<usize>,
     price_items: Vec<Arc<PriceItem>>,
 }
@@ -44,8 +74,8 @@ impl TollExplorer {
             candidates_key: None,
             price_catalogs,
             name_normalizer_service,
+            sort_column: SortColumn::Entry,
             reversed: false,
-            scroll_to_row_slider: 0,
             scroll_to_row: None,
             price_items: Vec::new(),
         }
@@ -106,8 +136,28 @@ impl TollExplorer {
             .filter(|item| exit.is_empty() || item.exit == exit)
             .cloned()
             .collect();
-        price_items.sort_by(|a, b| (&a.entry, &a.exit).cmp(&(&b.entry, &b.exit)));
+        price_items.sort_by(|a, b| self.sort_column.compare(a, b));
         Ok(price_items)
+    }
+
+    /// Arrow showing the sort direction if `column` is the sorted one.
+    fn sort_indicator(&self, column: SortColumn) -> &'static str {
+        match (self.sort_column == column, self.reversed) {
+            (false, _) => "↕",
+            (true, false) => "⬆",
+            (true, true) => "⬇",
+        }
+    }
+
+    /// Sort on `column`, or toggle the direction if it is already the sorted one.
+    fn toggle_sort(&mut self, column: SortColumn) {
+        if self.sort_column == column {
+            self.reversed = !self.reversed;
+        } else {
+            self.sort_column = column;
+            self.reversed = false;
+            self.price_items.sort_by(|a, b| column.compare(a, b));
+        }
     }
 
     // fn dump_price_items<'a>(&self, price_items: impl Iterator<Item = &'a PriceItem>) -> String {
@@ -136,15 +186,15 @@ impl TollExplorer {
             .size
             .max(ui.spacing().interact_size.y);
 
+        let header_height = ui.spacing().interact_size.y + 4.0;
         let available_height = ui.available_height();
         let mut table = TableBuilder::new(ui)
             .striped(true)
             .resizable(true)
             .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-            .column(Column::auto())
-            .column(Column::auto())
-            .column(Column::auto())
-            .column(Column::auto())
+            // Entry / Exit: fixed initial width, their header hosts the autocomplete field.
+            .column(Column::initial(250.0).at_least(120.0))
+            .column(Column::initial(250.0).at_least(120.0))
             .column(Column::auto())
             .column(Column::auto())
             .column(Column::auto())
@@ -156,34 +206,63 @@ impl TollExplorer {
             table = table.scroll_to_row(row_index, None);
         }
 
+        let mut filter_changed = false;
+        let mut clicked_sort: Option<SortColumn> = None;
         table
-            .header(20.0, |mut header| {
+            .header(header_height, |mut header| {
                 header.col(|ui| {
-                    ui.strong("Entry");
+                    if ui
+                        .small_button(self.sort_indicator(SortColumn::Entry))
+                        .clicked()
+                    {
+                        clicked_sort = Some(SortColumn::Entry);
+                    }
+                    filter_changed |= autocomplete(
+                        ui,
+                        "explore_entry",
+                        &mut self.entry,
+                        "Entry",
+                        &self.entry_candidates,
+                    )
+                    .changed();
                 });
                 header.col(|ui| {
-                    ui.strong("Exit");
+                    if ui
+                        .small_button(self.sort_indicator(SortColumn::Exit))
+                        .clicked()
+                    {
+                        clicked_sort = Some(SortColumn::Exit);
+                    }
+                    filter_changed |= autocomplete(
+                        ui,
+                        "explore_exit",
+                        &mut self.exit,
+                        "Exit",
+                        &self.exit_candidates,
+                    )
+                    .changed();
                 });
-                header.col(|ui| {
-                    ui.strong("Car price");
-                });
-                header.col(|ui| {
-                    ui.strong("Car year");
-                });
-                header.col(|ui| {
-                    ui.strong("Car path");
-                });
-                header.col(|ui| {
-                    ui.strong("Motorcycle price");
-                });
-                header.col(|ui| {
-                    ui.strong("Motorcycle year");
-                });
-                header.col(|ui| {
-                    ui.strong("Motorcycle path");
-                });
+                for (column, title) in [
+                    (SortColumn::CarPrice, "Car price"),
+                    (SortColumn::CarYear, "Car year"),
+                    (SortColumn::MotorcyclePrice, "Motorcycle price"),
+                    (SortColumn::MotorcycleYear, "Motorcycle year"),
+                ] {
+                    header.col(|ui| {
+                        let text = format!("{title} {}", self.sort_indicator(column));
+                        let label = egui::Label::new(egui::RichText::new(text).strong())
+                            .sense(egui::Sense::click());
+                        if ui
+                            .add(label)
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            clicked_sort = Some(column);
+                        }
+                    });
+                }
             })
-            .body(|mut body| {
+            .body(|body| {
                 body.rows(text_height, self.price_items.len(), |mut row| {
                     let row_index = if self.reversed {
                         self.price_items.len() - 1 - row.index()
@@ -198,46 +277,44 @@ impl TollExplorer {
                         ui.label(&price_item.exit);
                     });
                     row.col(|ui| {
-                        ui.label(price_item.get_car_price().to_string());
+                        let response = ui.label(price_item.get_car_price().to_string());
+                        if let Some(path) = price_item.get_car_path() {
+                            response.on_hover_text(path.to_string_lossy());
+                        }
                     });
                     row.col(|ui| {
                         ui.label(price_item.get_car_year().to_string());
                     });
                     row.col(|ui| {
-                        ui.label(
-                            price_item
-                                .get_car_path()
-                                .map(|p| p.to_string_lossy())
-                                .unwrap_or_default(),
-                        );
-                    });
-                    row.col(|ui| {
-                        ui.label(price_item.get_motorcycle_price().to_string());
+                        let response = ui.label(price_item.get_motorcycle_price().to_string());
+                        if let Some(path) = price_item.get_motorcycle_path() {
+                            response.on_hover_text(path.to_string_lossy());
+                        }
                     });
                     row.col(|ui| {
                         ui.label(price_item.get_motorcycle_year().to_string());
                     });
-                    row.col(|ui| {
-                        ui.label(
-                            price_item
-                                .get_motorcycle_path()
-                                .map(|p| p.to_string_lossy())
-                                .unwrap_or_default(),
-                        );
-                    });
                 });
             });
+
+        if let Some(column) = clicked_sort {
+            self.toggle_sort(column);
+        }
+        if filter_changed {
+            self.search();
+        }
     }
 }
 
 impl Widget for &mut TollExplorer {
     fn ui(self, ui: &mut Ui) -> Response {
         self.refresh_candidates();
-        ui.vertical(|ui| {
+        let response = ui.vertical(|ui| {
             ui.horizontal(|ui| {
                 ui.label("Country : ");
                 let mut countries: Vec<&String> = self.price_catalogs.catalogs.keys().collect();
                 countries.sort();
+                let previous_country = self.country.clone();
                 ComboBox::from_id_salt("explore_country")
                     .selected_text(self.country.as_str())
                     .show_ui(ui, |ui| {
@@ -245,19 +322,15 @@ impl Widget for &mut TollExplorer {
                             ui.selectable_value(&mut self.country, country.clone(), country);
                         }
                     });
-                ui.label("Entry : ");
-                if autocomplete(ui, "explore_entry", &mut self.entry, &self.entry_candidates).changed() {
-                    self.search();
-                }
-                ui.label("Exit : ");
-                if autocomplete(ui, "explore_exit", &mut self.exit, &self.exit_candidates).changed() {
+                if self.country != previous_country {
+                    self.refresh_candidates();
                     self.search();
                 }
             });
             ui.label("Search results");
             self.table_ui(ui);
         });
-        ui.label("Hello world")
+        response.response
     }
 }
 

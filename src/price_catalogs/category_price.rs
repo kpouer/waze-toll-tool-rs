@@ -9,11 +9,7 @@ pub struct CategoryPrice {
 
 impl CategoryPrice {
     pub(crate) const fn new(path: PathBuf, price: f32, year: u16) -> Self {
-        Self {
-            path,
-            price,
-            year,
-        }
+        Self { path, price, year }
     }
 
     pub(crate) fn merge(&mut self, category_price: Option<Self>) {
