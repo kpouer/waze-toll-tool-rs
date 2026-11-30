@@ -4,11 +4,20 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+chrono = "0.4"
 deunicode = "1.6.2"
 env_logger = "0.11"
 eframe = "0.37"
 egui = "0.37"
+egui_extras = "0.37"
 egui_glass = "0.2.0"
-rayon = "1.12"
 log = "0.4.35"
-egui_extras = "0.37.0"
+rayon = "1.12"
+serde_json = "1.0"
+strum = { version = "0.28", features = ["derive"] }
+thiserror = "2.0"
+url = "2.5.9"
+waze-toll-model = { path = "crates/waze-toll-model" }
+
+[workspace]
+members = ["crates/waze-toll-model"]

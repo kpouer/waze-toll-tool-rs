@@ -1,10 +1,5 @@
 use eframe::egui;
-use toll_app::TollApp;
-
-pub(crate) mod gui;
-mod name_normalizer_service;
-pub(crate) mod price_catalogs;
-mod toll_app;
+use waze_toll_tool_rs::toll_app::TollApp;
 
 fn main() -> eframe::Result {
     env_logger::init();

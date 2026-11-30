@@ -11,10 +11,7 @@ impl NameNormalizerService {
             .to_uppercase()
             .replace(" - ", " ")
             .replace(" / ", " ")
-            .replace('-', " ")
-            .replace('/', " ")
-            .replace('’', " ")
-            .replace('\'', " ");
+            .replace(['-', '/', '’', '\''], " ");
         self.alias.get(&normalized).cloned().unwrap_or(normalized)
     }
 }

@@ -3,12 +3,13 @@ use price_catalog::PriceCatalog;
 use std::collections::HashMap;
 use std::fs;
 
-mod category;
+pub(crate) mod category;
 pub(crate) mod category_price;
 mod folder_definition;
 pub(crate) mod parser;
 pub(crate) mod price_catalog;
 pub(crate) mod price_item;
+mod price_result;
 
 #[derive(Default)]
 pub(crate) struct PriceCatalogs {

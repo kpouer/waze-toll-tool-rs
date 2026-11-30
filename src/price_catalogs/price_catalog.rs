@@ -2,6 +2,7 @@ use crate::name_normalizer_service::NameNormalizerService;
 use crate::price_catalogs::category::Category;
 use crate::price_catalogs::folder_definition::FolderDefinition;
 use crate::price_catalogs::price_item::{PriceItem, PriceKey};
+use crate::price_catalogs::price_result::PriceResult;
 use log::{info, warn};
 use std::collections::HashMap;
 use std::fs;
@@ -18,29 +19,13 @@ impl PriceCatalog {
         root_path: &Path,
     ) -> Self {
         info!("load {root_path:?}");
-        let mut folder_definitions: Vec<FolderDefinition> = Vec::new();
-        folder_definitions.push(FolderDefinition::flat("flat", "tsv"));
-        folder_definitions.push(FolderDefinition::triangle(
-            "triangle/car",
-            "tsv",
-            Category::Car,
-        ));
-        folder_definitions.push(FolderDefinition::triangle(
-            "triangle/motorcycle",
-            "tsv",
-            Category::Motorcycle,
-        ));
-        folder_definitions.push(FolderDefinition::matrix(
-            "onedirmatrix/car",
-            "tsv",
-            Category::Car,
-        ));
-        folder_definitions.push(FolderDefinition::matrix(
-            "onedirmatrix/motorcycle",
-            "tsv",
-            Category::Motorcycle,
-        ));
-
+        let folder_definitions: Vec<FolderDefinition> = vec![
+            FolderDefinition::flat("flat", "tsv"),
+            FolderDefinition::triangle("triangle/car", "tsv", Category::Car),
+            FolderDefinition::triangle("triangle/motorcycle", "tsv", Category::Motorcycle),
+            FolderDefinition::matrix("onedirmatrix/car", "tsv", Category::Car),
+            FolderDefinition::matrix("onedirmatrix/motorcycle", "tsv", Category::Motorcycle),
+        ];
         let mut price_grid_list: Vec<Vec<PriceItem>> = Vec::new();
         for folder_definition in folder_definitions {
             let dir = root_path.join(folder_definition.folder);
@@ -91,5 +76,23 @@ impl PriceCatalog {
             }
         }
         prices.into_iter().map(|(k, v)| (k, Arc::new(v))).collect()
+    }
+
+    pub(crate) fn get_price(&self, entry: String, exit: String) -> PriceResult {
+        let price_item_forward = self.prices.get(&PriceKey::new(&entry, &exit));
+        let price_item_backward = self.prices.get(&PriceKey::new(&exit, &entry));
+        if price_item_forward.is_none() || price_item_backward.is_none() {
+            return PriceResult {
+                entry,
+                exit,
+                ..Default::default()
+            };
+        }
+        PriceResult::new(
+            entry,
+            exit,
+            Arc::clone(price_item_forward.unwrap()),
+            Arc::clone(price_item_backward.unwrap()),
+        )
     }
 }

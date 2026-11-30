@@ -48,16 +48,13 @@ impl PriceItem {
     }
 
     fn get_car_field<R>(&self, field_capture: fn(&CategoryPrice) -> R, def: R) -> R {
-        self.car_price
-            .as_ref()
-            .map(|price| field_capture(price))
-            .unwrap_or(def)
+        self.car_price.as_ref().map(field_capture).unwrap_or(def)
     }
 
     fn get_motorcycle_field<R>(&self, field_capture: fn(&CategoryPrice) -> R, def: R) -> R {
         self.motorcycle_price
             .as_ref()
-            .map(|price| field_capture(price))
+            .map(field_capture)
             .unwrap_or(def)
     }
 
@@ -75,6 +72,13 @@ impl PriceItem {
 
     pub(crate) fn get_motorcycle_year(&self) -> u16 {
         self.get_motorcycle_field(|price| price.year, 0)
+    }
+
+    pub(crate) fn get_category_price(&self, category: Category) -> &Option<CategoryPrice> {
+        match category {
+            Category::Car => &self.car_price,
+            Category::Motorcycle => &self.motorcycle_price,
+        }
     }
 
     pub(crate) fn merge(&mut self, price_item: PriceItem) {

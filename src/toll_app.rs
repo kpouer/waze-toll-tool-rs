@@ -1,20 +1,8 @@
 use crate::gui::toll_explorer::TollExplorer;
+use crate::gui::update_matrix::UpdateMatrix;
 use crate::name_normalizer_service::NameNormalizerService;
 use crate::price_catalogs::PriceCatalogs;
 use std::sync::Arc;
-
-/// Zone de texte multi-lignes qui remplit tout l'espace disponible.
-pub fn text_area(ui: &mut egui::Ui, id: &str, text: &mut String) {
-    egui::ScrollArea::vertical()
-        .id_salt(id)
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.add_sized(
-                ui.available_size(),
-                egui::TextEdit::multiline(text).id_salt(id),
-            );
-        });
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Page {
@@ -25,14 +13,12 @@ enum Page {
 
 pub struct TollApp {
     page: Page,
-    top_left: String,
-    bottom_left: String,
-    right: String,
+    update_matrix: UpdateMatrix,
     toll_explorer: TollExplorer,
 }
 
 impl TollApp {
-    pub(crate) fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let rs = cc
             .wgpu_render_state
             .as_ref()
@@ -51,50 +37,12 @@ impl TollApp {
         let name_normalizer_service = Arc::new(NameNormalizerService::default());
         Self {
             page: Page::default(),
-            top_left: String::new(),
-            bottom_left: String::new(),
-            right: String::new(),
+            update_matrix: UpdateMatrix::new(
+                Arc::clone(&price_catalogs),
+                Arc::clone(&name_normalizer_service),
+            ),
             toll_explorer: TollExplorer::new(price_catalogs, name_normalizer_service),
         }
-    }
-
-    fn on_go(&mut self) {
-        // updateMatrix/France
-        // TODO: traitement à brancher ici
-    }
-}
-
-impl TollApp {
-    fn update_matrix_ui(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::left("left_panel")
-            .resizable(true)
-            .default_size(ui.available_width() / 2.0)
-            .show(ui, |ui| {
-                let half = ui.available_height() / 2.0;
-                egui::Panel::top("top_left_panel")
-                    .resizable(true)
-                    .default_size(half)
-                    .show(ui, |ui| {
-                        text_area(ui, "top_left", &mut self.top_left);
-                    });
-                egui::Panel::top("go_panel")
-                    .resizable(false)
-                    .show_separator_line(false)
-                    .show(ui, |ui| {
-                        ui.vertical_centered(|ui| {
-                            if ui.button("Go").clicked() {
-                                self.on_go();
-                            }
-                        });
-                    });
-                egui::CentralPanel::default().show(ui, |ui| {
-                    text_area(ui, "bottom_left", &mut self.bottom_left);
-                });
-            });
-
-        egui::CentralPanel::default().show(ui, |ui| {
-            text_area(ui, "right", &mut self.right);
-        });
     }
 }
 
@@ -109,7 +57,9 @@ impl eframe::App for TollApp {
             });
 
         match self.page {
-            Page::UpdateMatrix => self.update_matrix_ui(ui),
+            Page::UpdateMatrix => {
+                ui.add(&mut self.update_matrix);
+            }
             Page::Explore => {
                 egui::CentralPanel::default().show(ui, |ui| {
                     ui.centered_and_justified(|ui| {
