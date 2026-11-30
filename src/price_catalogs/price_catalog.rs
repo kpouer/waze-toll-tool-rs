@@ -6,9 +6,10 @@ use log::{info, warn};
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
 pub(crate) struct PriceCatalog {
-    pub(crate) prices: HashMap<PriceKey, PriceItem>,
+    pub(crate) prices: HashMap<PriceKey, Arc<PriceItem>>,
 }
 
 impl PriceCatalog {
@@ -76,7 +77,7 @@ impl PriceCatalog {
         }
     }
 
-    fn merge_prices(price_grid_list: Vec<Vec<PriceItem>>) -> HashMap<PriceKey, PriceItem> {
+    fn merge_prices(price_grid_list: Vec<Vec<PriceItem>>) -> HashMap<PriceKey, Arc<PriceItem>> {
         let mut prices: HashMap<PriceKey, PriceItem> = HashMap::new();
         for price_grid in price_grid_list {
             for price_item in price_grid {
@@ -89,6 +90,6 @@ impl PriceCatalog {
                 }
             }
         }
-        prices
+        prices.into_iter().map(|(k, v)| (k, Arc::new(v))).collect()
     }
 }
