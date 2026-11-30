@@ -1,14 +1,13 @@
 use crate::price_catalogs::category::Category;
 use crate::price_catalogs::category_price::CategoryPrice;
 use std::hash::Hash;
-use std::path::Path;
 
 #[derive(Debug)]
 pub(crate) struct PriceItem {
     pub(crate) entry: String,
     pub(crate) exit: String,
-    car_price: Option<CategoryPrice>,
-    motorcycle_price: Option<CategoryPrice>,
+    pub(crate) car_price: Option<CategoryPrice>,
+    pub(crate) motorcycle_price: Option<CategoryPrice>,
 }
 
 impl PriceItem {
@@ -76,16 +75,6 @@ impl PriceItem {
 
     pub(crate) fn get_motorcycle_year(&self) -> u16 {
         self.get_motorcycle_field(|price| price.year, 0)
-    }
-
-    pub(crate) fn get_car_path(&self) -> Option<&Path> {
-        self.car_price.as_ref().map(|price| price.path.as_ref())
-    }
-
-    pub(crate) fn get_motorcycle_path(&self) -> Option<&Path> {
-        self.motorcycle_price
-            .as_ref()
-            .map(|price| price.path.as_ref())
     }
 
     pub(crate) fn merge(&mut self, price_item: PriceItem) {

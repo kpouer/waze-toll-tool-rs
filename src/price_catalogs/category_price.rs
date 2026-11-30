@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 #[derive(Debug, Clone)]
-pub struct CategoryPrice {
+pub(crate) struct CategoryPrice {
     pub(crate) path: PathBuf,
     pub(crate) price: f32,
     pub(crate) year: u16,

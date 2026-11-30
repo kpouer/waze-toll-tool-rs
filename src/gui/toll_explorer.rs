@@ -1,6 +1,7 @@
 use crate::gui::autocomplete::autocomplete;
 use crate::name_normalizer_service::NameNormalizerService;
 use crate::price_catalogs::PriceCatalogs;
+use crate::price_catalogs::category_price::CategoryPrice;
 use crate::price_catalogs::price_item::PriceItem;
 use egui::{ComboBox, Response, Ui, Widget};
 use std::cmp::Ordering;
@@ -277,18 +278,16 @@ impl TollExplorer {
                         ui.label(&price_item.exit);
                     });
                     row.col(|ui| {
-                        let response = ui.label(price_item.get_car_price().to_string());
-                        if let Some(path) = price_item.get_car_path() {
-                            response.on_hover_text(path.to_string_lossy());
+                        if let Some(price) = &price_item.car_price {
+                            Self::show_price(ui, price);
                         }
                     });
                     row.col(|ui| {
                         ui.label(price_item.get_car_year().to_string());
                     });
                     row.col(|ui| {
-                        let response = ui.label(price_item.get_motorcycle_price().to_string());
-                        if let Some(path) = price_item.get_motorcycle_path() {
-                            response.on_hover_text(path.to_string_lossy());
+                        if let Some(price) = &price_item.motorcycle_price {
+                            Self::show_price(ui, price);
                         }
                     });
                     row.col(|ui| {
@@ -303,6 +302,17 @@ impl TollExplorer {
         if filter_changed {
             self.search();
         }
+    }
+
+    fn show_price(ui: &mut Ui, price: &CategoryPrice) {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let response = ui.label(format!("{}€", price.price));
+            response.on_hover_text(price.path.to_string_lossy());
+        });
+    }
+
+    fn search(&mut self) {
+        self.price_items = self.get_prices().ok().unwrap_or_default();
     }
 }
 
@@ -331,11 +341,5 @@ impl Widget for &mut TollExplorer {
             self.table_ui(ui);
         });
         response.response
-    }
-}
-
-impl TollExplorer {
-    fn search(&mut self) {
-        self.price_items = self.get_prices().ok().unwrap_or_default();
     }
 }

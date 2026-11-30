@@ -17,12 +17,4 @@ impl NameNormalizerService {
             .replace('\'', " ");
         self.alias.get(&normalized).cloned().unwrap_or(normalized)
     }
-    pub(crate) fn print_key(&self, key: &str) -> String {
-        let normalized = self.normalize(key);
-        if normalized == key {
-            return normalized;
-        }
-
-        format!("{key} ({normalized})")
-    }
 }

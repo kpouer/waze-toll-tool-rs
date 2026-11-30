@@ -4,10 +4,10 @@ use std::collections::HashMap;
 use std::fs;
 
 mod category;
-mod category_price;
+pub(crate) mod category_price;
 mod folder_definition;
-pub mod parser;
-mod price_catalog;
+pub(crate) mod parser;
+pub(crate) mod price_catalog;
 pub(crate) mod price_item;
 
 #[derive(Default)]

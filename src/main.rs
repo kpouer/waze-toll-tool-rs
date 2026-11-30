@@ -1,9 +1,9 @@
 use eframe::egui;
 use toll_app::TollApp;
 
-pub mod gui;
+pub(crate) mod gui;
 mod name_normalizer_service;
-mod price_catalogs;
+pub(crate) mod price_catalogs;
 mod toll_app;
 
 fn main() -> eframe::Result {
