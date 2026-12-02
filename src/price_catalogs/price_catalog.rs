@@ -20,11 +20,11 @@ impl PriceCatalog {
     ) -> Self {
         info!("load {root_path:?}");
         let folder_definitions: Vec<FolderDefinition> = vec![
-            FolderDefinition::flat("flat", "tsv"),
-            FolderDefinition::triangle("triangle/car", "tsv", Category::Car),
-            FolderDefinition::triangle("triangle/motorcycle", "tsv", Category::Motorcycle),
-            FolderDefinition::matrix("onedirmatrix/car", "tsv", Category::Car),
-            FolderDefinition::matrix("onedirmatrix/motorcycle", "tsv", Category::Motorcycle),
+            FolderDefinition::flat("flat"),
+            FolderDefinition::triangle("triangle/car", Category::Car),
+            FolderDefinition::triangle("triangle/motorcycle", Category::Motorcycle),
+            FolderDefinition::matrix("onedirmatrix/car", Category::Car),
+            FolderDefinition::matrix("onedirmatrix/motorcycle", Category::Motorcycle),
         ];
         let mut price_grid_list: Vec<Vec<PriceItem>> = Vec::new();
         for folder_definition in folder_definitions {
@@ -37,11 +37,7 @@ impl PriceCatalog {
                 Ok(files) => {
                     files
                         .filter_map(|path| path.ok())
-                        .filter(|path| {
-                            path.path()
-                                .extension()
-                                .is_some_and(|ext| ext == folder_definition.extension)
-                        })
+                        .filter(|path| path.path().extension().is_some_and(|ext| ext == "tsv"))
                         .for_each(|path| {
                             if let Some(prices) = folder_definition
                                 .price_parser_type

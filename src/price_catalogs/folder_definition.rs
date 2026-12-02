@@ -8,39 +8,27 @@ use std::path::Path;
 
 pub(super) struct FolderDefinition {
     pub(crate) folder: String,
-    pub(crate) extension: &'static str,
     pub(crate) price_parser_type: PriceParserType,
 }
 
 impl FolderDefinition {
-    pub(crate) fn flat(folder: &str, extension: &'static str) -> Self {
+    pub(crate) fn flat(folder: &str) -> Self {
         Self {
             folder: folder.to_string(),
-            extension,
             price_parser_type: PriceParserType::Flat,
         }
     }
 
-    pub(crate) fn triangle(
-        folder: &str,
-        extension: &'static str,
-        category: Category,
-    ) -> FolderDefinition {
+    pub(crate) fn triangle(folder: &str, category: Category) -> FolderDefinition {
         Self {
             folder: folder.to_string(),
-            extension,
             price_parser_type: PriceParserType::Triangle(category),
         }
     }
 
-    pub(crate) fn matrix(
-        folder: &str,
-        extension: &'static str,
-        category: Category,
-    ) -> FolderDefinition {
+    pub(crate) fn matrix(folder: &str, category: Category) -> FolderDefinition {
         Self {
             folder: folder.to_string(),
-            extension,
             price_parser_type: PriceParserType::Matrix(category),
         }
     }
