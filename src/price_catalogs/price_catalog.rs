@@ -5,7 +5,7 @@ use crate::price_catalogs::price_item::{PriceItem, PriceKey};
 use crate::price_catalogs::price_result::PriceResult;
 use log::{info, warn};
 use std::collections::HashMap;
-use std::fs;
+use crate::price_catalogs::price_source::RawFile;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -14,9 +14,12 @@ pub(crate) struct PriceCatalog {
 }
 
 impl PriceCatalog {
-    pub(crate) fn from_path(
+    /// Builds a catalog from in-memory files. `root_path` is the catalog directory
+    /// (relative to the prices root); only files located in its sub-folders are used.
+    pub(crate) fn from_files(
         name_normalizer_service: &NameNormalizerService,
         root_path: &Path,
+        files: &[RawFile],
     ) -> Self {
         info!("load {root_path:?}");
         let folder_definitions: Vec<FolderDefinition> = vec![
@@ -28,28 +31,19 @@ impl PriceCatalog {
         ];
         let mut price_grid_list: Vec<Vec<PriceItem>> = Vec::new();
         for folder_definition in folder_definitions {
-            let dir = root_path.join(folder_definition.folder);
-            if !dir.is_dir() {
-                warn!("{dir:?} is not a directory");
-                continue;
+            let dir = root_path.join(&folder_definition.folder);
+            let mut found = false;
+            for file in files.iter().filter(|f| f.path.parent() == Some(dir.as_path())) {
+                found = true;
+                if let Some(prices) = folder_definition
+                    .price_parser_type
+                    .get_price_grid(name_normalizer_service, file)
+                {
+                    price_grid_list.push(prices);
+                }
             }
-            match fs::read_dir(&dir) {
-                Ok(files) => {
-                    files
-                        .filter_map(|path| path.ok())
-                        .filter(|path| path.path().extension().is_some_and(|ext| ext == "tsv"))
-                        .for_each(|path| {
-                            if let Some(prices) = folder_definition
-                                .price_parser_type
-                                .get_price_grid(name_normalizer_service, &path.path())
-                            {
-                                price_grid_list.push(prices);
-                            }
-                        });
-                }
-                Err(e) => {
-                    warn!("Error reading directory {dir:?}: {e}");
-                }
+            if !found {
+                warn!("no price file in {dir:?}");
             }
         }
 

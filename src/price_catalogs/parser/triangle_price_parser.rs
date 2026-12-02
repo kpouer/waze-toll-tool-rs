@@ -3,8 +3,7 @@ use crate::price_catalogs::category::Category;
 use crate::price_catalogs::category_price::CategoryPrice;
 use crate::price_catalogs::price_item::PriceItem;
 use log::error;
-use std::fs;
-use std::path::Path;
+use crate::price_catalogs::price_source::RawFile;
 
 pub(crate) struct TrianglePriceParser<'a> {
     pub(crate) name_normalizer_service: &'a NameNormalizerService,
@@ -17,8 +16,9 @@ impl<'a> TrianglePriceParser<'a> {
         }
     }
 
-    pub(crate) fn get_price_grid(&self, path: &Path, category: Category) -> Option<Vec<PriceItem>> {
-        let lines = fs::read_to_string(path).ok()?.replace(',', ".");
+    pub(crate) fn get_price_grid(&self, file: &RawFile, category: Category) -> Option<Vec<PriceItem>> {
+        let path = file.path.as_path();
+        let lines = file.content.replace(',', ".");
         let mut price_items = Vec::new();
         let line_tokens = lines
             .lines()
@@ -26,7 +26,7 @@ impl<'a> TrianglePriceParser<'a> {
             .collect::<Vec<Vec<&str>>>();
         let row_count = line_tokens.len();
 
-        let file_name = path.file_name()?.to_string_lossy();
+        let file_name = file.file_name()?;
         let year = if file_name.starts_with("202") {
             file_name[..4].parse::<u16>().ok()?
         } else {

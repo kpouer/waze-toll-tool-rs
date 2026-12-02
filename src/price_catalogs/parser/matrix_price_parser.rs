@@ -3,8 +3,7 @@ use crate::price_catalogs::category::Category;
 use crate::price_catalogs::category_price::CategoryPrice;
 use crate::price_catalogs::price_item::PriceItem;
 use log::{error, info};
-use std::fs;
-use std::path::Path;
+use crate::price_catalogs::price_source::RawFile;
 
 pub(crate) struct MatrixPriceParser<'a> {
     pub(crate) name_normalizer_service: &'a NameNormalizerService,
@@ -17,10 +16,11 @@ impl<'a> MatrixPriceParser<'a> {
         }
     }
 
-    pub(crate) fn get_price_grid(&self, path: &Path, category: Category) -> Option<Vec<PriceItem>> {
+    pub(crate) fn get_price_grid(&self, file: &RawFile, category: Category) -> Option<Vec<PriceItem>> {
+        let path = file.path.as_path();
         info!("Loading {path:?}");
-        let lines = fs::read_to_string(path).ok()?.replace(',', ".");
-        let file_name = path.file_name()?.to_string_lossy();
+        let lines = file.content.replace(',', ".");
+        let file_name = file.file_name()?;
         let year = if file_name.starts_with("202") {
             file_name[..4].parse::<u16>().ok()?
         } else {

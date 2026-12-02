@@ -18,6 +18,8 @@ strum = { version = "0.28", features = ["derive"] }
 thiserror = "2.0"
 url = "2.5.9"
 waze-toll-model = { path = "crates/waze-toll-model" }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+ureq = "3.5.2"
 
 [workspace]
 members = ["crates/waze-toll-model"]

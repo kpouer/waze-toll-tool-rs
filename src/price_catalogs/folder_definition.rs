@@ -4,7 +4,7 @@ use crate::price_catalogs::parser::flat_price_parser::FlatPriceParser;
 use crate::price_catalogs::parser::matrix_price_parser::MatrixPriceParser;
 use crate::price_catalogs::parser::triangle_price_parser::TrianglePriceParser;
 use crate::price_catalogs::price_item::PriceItem;
-use std::path::Path;
+use crate::price_catalogs::price_source::RawFile;
 
 pub(super) struct FolderDefinition {
     pub(crate) folder: String,
@@ -34,6 +34,7 @@ impl FolderDefinition {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
 pub(crate) enum PriceParserType {
     Flat,
     Triangle(Category),
@@ -42,19 +43,19 @@ pub(crate) enum PriceParserType {
 
 impl PriceParserType {
     pub(crate) fn get_price_grid(
-        &self,
+        self,
         name_normalizer_service: &NameNormalizerService,
-        path: &Path,
+        file: &RawFile,
     ) -> Option<Vec<PriceItem>> {
         match self {
             PriceParserType::Flat => {
-                FlatPriceParser::new(name_normalizer_service).get_price_grid(path)
+                FlatPriceParser::new(name_normalizer_service).get_price_grid(file)
             }
             PriceParserType::Triangle(category) => {
-                TrianglePriceParser::new(name_normalizer_service).get_price_grid(path, *category)
+                TrianglePriceParser::new(name_normalizer_service).get_price_grid(file, category)
             }
             PriceParserType::Matrix(category) => {
-                MatrixPriceParser::new(name_normalizer_service).get_price_grid(path, *category)
+                MatrixPriceParser::new(name_normalizer_service).get_price_grid(file, category)
             }
         }
     }

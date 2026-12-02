@@ -2,8 +2,8 @@ use crate::name_normalizer_service::NameNormalizerService;
 use crate::price_catalogs::category_price::CategoryPrice;
 use crate::price_catalogs::price_item::PriceItem;
 use log::info;
-use std::fs;
 use std::num::ParseFloatError;
+use crate::price_catalogs::price_source::RawFile;
 use std::path::Path;
 
 pub(crate) struct FlatPriceParser<'a> {
@@ -17,10 +17,11 @@ impl<'a> FlatPriceParser<'a> {
         }
     }
 
-    pub(crate) fn get_price_grid(&self, path: &Path) -> Option<Vec<PriceItem>> {
+    pub(crate) fn get_price_grid(&self, file: &RawFile) -> Option<Vec<PriceItem>> {
+        let path = file.path.as_path();
         info!("Loading {path:?}");
         // 2020_APRR-1,2,4,8.tsv
-        let file_name = path.file_name()?.to_string_lossy();
+        let file_name = file.file_name()?;
         let end = file_name.split("-").collect::<Vec<&str>>();
         // 1,2,4,8.tsv
         let s = end[end.len() - 1];
@@ -34,7 +35,7 @@ impl<'a> FlatPriceParser<'a> {
         } else {
             2019
         };
-        let lines = fs::read_to_string(path).ok()?;
+        let lines = file.content.as_str();
         Some(
             lines
                 .lines()
