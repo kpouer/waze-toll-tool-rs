@@ -2,7 +2,10 @@ use crate::gui::toll_explorer::TollExplorer;
 use crate::gui::update_matrix::UpdateMatrix;
 use crate::name_normalizer_service::NameNormalizerService;
 use crate::price_catalogs::PriceCatalogs;
+use crate::price_catalogs::price_source::PriceSource;
 use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Page {
@@ -11,10 +14,32 @@ enum Page {
     Explore,
 }
 
-pub struct TollApp {
-    page: Page,
+struct Pages {
     update_matrix: UpdateMatrix,
     toll_explorer: TollExplorer,
+}
+
+enum LoadState {
+    Loading(Receiver<Result<PriceCatalogs, String>>),
+    Ready(Pages),
+    Failed(String),
+}
+
+pub struct TollApp {
+    page: Page,
+    source: PriceSource,
+    state: LoadState,
+}
+
+/// Loads the prices in a background thread, and wakes the UI up when done.
+fn spawn_load(source: PriceSource, ctx: egui::Context) -> LoadState {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = PriceCatalogs::from_source(&source).map_err(|e| e.to_string());
+        let _ = tx.send(result);
+        ctx.request_repaint();
+    });
+    LoadState::Loading(rx)
 }
 
 impl TollApp {
@@ -33,15 +58,39 @@ impl TollApp {
             }
         }
         egui_glass::set_backdrop(&cc.egui_ctx, rs, &wallpaper); // what the glass refracts
-        let price_catalogs = Arc::new(PriceCatalogs::new());
-        let name_normalizer_service = Arc::new(NameNormalizerService::default());
+        let source = PriceSource::from_env();
+        let state = spawn_load(source.clone(), cc.egui_ctx.clone());
         Self {
             page: Page::default(),
+            source,
+            state,
+        }
+    }
+
+    fn build_pages(price_catalogs: PriceCatalogs) -> Pages {
+        let price_catalogs = Arc::new(price_catalogs);
+        let name_normalizer_service = Arc::new(NameNormalizerService::default());
+        Pages {
             update_matrix: UpdateMatrix::new(
                 Arc::clone(&price_catalogs),
                 Arc::clone(&name_normalizer_service),
             ),
             toll_explorer: TollExplorer::new(price_catalogs, name_normalizer_service),
+        }
+    }
+
+    /// Moves from `Loading` to `Ready`/`Failed` once the background thread has answered.
+    fn poll_loading(&mut self) {
+        let LoadState::Loading(rx) = &self.state else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(catalogs)) => self.state = LoadState::Ready(Self::build_pages(catalogs)),
+            Ok(Err(e)) => self.state = LoadState::Failed(e),
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => {
+                self.state = LoadState::Failed("price loading thread stopped".to_string());
+            }
         }
     }
 }
@@ -56,17 +105,44 @@ impl eframe::App for TollApp {
                 ui.selectable_value(&mut self.page, Page::Explore, "Explore");
             });
 
-        match self.page {
-            Page::UpdateMatrix => {
-                ui.add(&mut self.update_matrix);
-            }
-            Page::Explore => {
+        self.poll_loading();
+        match &mut self.state {
+            LoadState::Loading(_) => {
                 egui::CentralPanel::default().show(ui, |ui| {
                     ui.centered_and_justified(|ui| {
-                        ui.add(&mut self.toll_explorer);
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(format!("Loading prices from {:?}…", self.source));
+                        });
                     });
                 });
             }
+            LoadState::Failed(error) => {
+                let error = error.clone();
+                let mut retry = false;
+                egui::CentralPanel::default().show(ui, |ui| {
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        format!("Unable to load prices from {:?}: {error}", self.source),
+                    );
+                    retry = ui.button("Retry").clicked();
+                });
+                if retry {
+                    self.state = spawn_load(self.source.clone(), ui.ctx().clone());
+                }
+            }
+            LoadState::Ready(pages) => match self.page {
+                Page::UpdateMatrix => {
+                    ui.add(&mut pages.update_matrix);
+                }
+                Page::Explore => {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        ui.centered_and_justified(|ui| {
+                            ui.add(&mut pages.toll_explorer);
+                        });
+                    });
+                }
+            },
         }
     }
 }

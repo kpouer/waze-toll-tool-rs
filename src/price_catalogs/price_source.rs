@@ -65,6 +65,12 @@ impl PriceSource {
         }
     }
 
+    /// `WAZE_PRICES` (directory, `.zip` file or http(s) url of a zip), defaulting to `prices`.
+    pub fn from_env() -> Self {
+        std::env::var("WAZE_PRICES")
+            .map_or_else(|_| Self::Dir("prices".into()), |v| Self::parse(&v))
+    }
+
     pub(crate) fn load(&self) -> Result<Vec<RawFile>, PriceSourceError> {
         match self {
             Self::Dir(dir) => load_from_dir(dir),

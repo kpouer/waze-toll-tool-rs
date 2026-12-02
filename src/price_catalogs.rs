@@ -19,14 +19,6 @@ pub(crate) struct PriceCatalogs {
 }
 
 impl PriceCatalogs {
-    /// Loads from `WAZE_PRICES` (directory, `.zip` file or http(s) url of a zip),
-    /// defaulting to the `prices` directory.
-    pub(crate) fn new() -> Self {
-        let source = std::env::var("WAZE_PRICES")
-            .map_or_else(|_| PriceSource::Dir("prices".into()), |v| PriceSource::parse(&v));
-        Self::from_source(&source).unwrap()
-    }
-
     pub fn from_source(source: &PriceSource) -> Result<Self, PriceSourceError> {
         Ok(Self::from_files(&source.load()?))
     }
