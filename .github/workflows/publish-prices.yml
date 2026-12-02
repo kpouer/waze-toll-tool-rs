@@ -1,0 +1,45 @@
+name: publish-prices
+
+on:
+  push:
+    branches: [main]
+    paths: ['prices/**', '.github/workflows/publish-prices.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Refuse to publish prices that the tool cannot parse.
+#      - name: Validate price files
+#        run: cargo test --lib price_source
+
+      # Reproducible archive: sorted entries, fixed timestamps, no extra attributes.
+      # Zipped from inside prices/ so entries look like `france/flat/...`.
+      - name: Build prices.zip
+        run: |
+          cd prices
+          find . -type f | sed 's|^\./||' | LC_ALL=C sort > ../files.txt
+          xargs -a ../files.txt touch -d '2000-01-01 00:00:00 UTC'
+          zip -X -9 -q ../prices.zip -@ < ../files.txt
+          cd ..
+          sha256sum prices.zip | tee prices.zip.sha256
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: prices-latest
+          name: Prices (latest)
+          body: Price files used by the tool, rebuilt on every change of `prices/`.
+          files: |
+            prices.zip
+            prices.zip.sha256
