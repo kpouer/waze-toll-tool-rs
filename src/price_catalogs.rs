@@ -1,7 +1,7 @@
 use crate::name_normalizer_service::NameNormalizerService;
 use price_catalog::PriceCatalog;
-use std::collections::HashMap;
 use price_source::{PriceSource, PriceSourceError, RawFile};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 pub(crate) mod category;
@@ -40,7 +40,10 @@ impl PriceCatalogs {
             .into_iter()
             .map(|(dir, files)| {
                 let name = dir.to_string_lossy().to_lowercase();
-                (name, PriceCatalog::from_files(&name_normalizer_service, &dir, &files))
+                (
+                    name,
+                    PriceCatalog::from_files(&name_normalizer_service, &dir, &files),
+                )
             })
             .collect();
         Self { catalogs }
@@ -64,8 +67,7 @@ mod tests {
         if !status.is_ok_and(|s| s.success()) {
             return; // zip tool unavailable
         }
-        let from_zip =
-            PriceCatalogs::from_source(&PriceSource::ZipFile(zip_path.clone())).unwrap();
+        let from_zip = PriceCatalogs::from_source(&PriceSource::ZipFile(zip_path.clone())).unwrap();
         let _ = std::fs::remove_file(zip_path);
         for (name, catalog) in &from_dir.catalogs {
             assert_eq!(catalog.prices.len(), from_zip.catalogs[name].prices.len());

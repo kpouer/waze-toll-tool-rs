@@ -2,8 +2,8 @@ use crate::name_normalizer_service::NameNormalizerService;
 use crate::price_catalogs::category::Category;
 use crate::price_catalogs::category_price::CategoryPrice;
 use crate::price_catalogs::price_item::PriceItem;
-use log::{error, info};
 use crate::price_catalogs::price_source::RawFile;
+use log::{error, info};
 
 pub(crate) struct MatrixPriceParser<'a> {
     pub(crate) name_normalizer_service: &'a NameNormalizerService,
@@ -16,7 +16,11 @@ impl<'a> MatrixPriceParser<'a> {
         }
     }
 
-    pub(crate) fn get_price_grid(&self, file: &RawFile, category: Category) -> Option<Vec<PriceItem>> {
+    pub(crate) fn get_price_grid(
+        &self,
+        file: &RawFile,
+        category: Category,
+    ) -> Option<Vec<PriceItem>> {
         let path = file.path.as_path();
         info!("Loading {path:?}");
         let lines = file.content.replace(',', ".");

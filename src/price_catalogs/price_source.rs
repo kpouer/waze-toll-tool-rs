@@ -75,9 +75,69 @@ impl PriceSource {
         match self {
             Self::Dir(dir) => load_from_dir(dir),
             Self::ZipFile(path) => load_from_zip(fs::File::open(path)?),
-            Self::ZipUrl(url) => load_from_zip(Cursor::new(download(url)?)),
+            Self::ZipUrl(url) => load_from_url(url),
         }
     }
+}
+
+/// Downloads the archive and keeps a copy in the local cache (best effort). If the download
+/// fails (offline...), the last cached copy is used when there is one.
+fn load_from_url(url: &str) -> Result<Vec<RawFile>, PriceSourceError> {
+    let cache_file = cache_path(url);
+    match download(url) {
+        Ok(bytes) => {
+            let files = load_from_zip(Cursor::new(&bytes))?;
+            if let Some(path) = &cache_file {
+                match write_cache(path, &bytes) {
+                    Ok(()) => info!("prices cached in {path:?}"),
+                    Err(e) => warn!("Unable to cache prices in {path:?}: {e}"),
+                }
+            }
+            Ok(files)
+        }
+        Err(e) => {
+            let Some(path) = cache_file.filter(|p| p.is_file()) else {
+                return Err(e);
+            };
+            warn!("{e}; using cached prices from {path:?}");
+            load_from_zip(fs::File::open(path)?)
+        }
+    }
+}
+
+fn write_cache(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    // write then rename, so a crash never leaves a truncated archive
+    let tmp = path.with_extension("zip.tmp");
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, path)
+}
+
+/// Per-user cache directory, if the environment gives one.
+fn cache_dir() -> Option<PathBuf> {
+    let var = |name| {
+        std::env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let base = if cfg!(target_os = "windows") {
+        var("LOCALAPPDATA")?
+    } else if cfg!(target_os = "macos") {
+        var("HOME")?.join("Library/Caches")
+    } else {
+        var("XDG_CACHE_HOME").or_else(|| var("HOME").map(|h| h.join(".cache")))?
+    };
+    Some(base.join("waze-toll-tool-rs"))
+}
+
+/// Cache file of an url (stable FNV-1a hash of the url as file name).
+fn cache_path(url: &str) -> Option<PathBuf> {
+    let hash = url.bytes().fold(0xcbf29ce484222325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+    });
+    Some(cache_dir()?.join(format!("prices-{hash:016x}.zip")))
 }
 
 fn is_tsv(path: &Path) -> bool {
