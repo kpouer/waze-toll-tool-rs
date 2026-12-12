@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # full history: index.json dates come from `git log`
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -40,6 +42,22 @@ jobs:
           cd ../dist
           for f in *.zip; do sha256sum "$f" | tee "$f.sha256"; done
 
+      # index.json: last modification (last commit touching prices/<country>) of each country,
+      # read by the tool at startup to know whether its cached zip is outdated.
+      # Dates come from git (file mtimes are meaningless after a checkout).
+      - name: Build index.json
+        run: |
+          index='{}'
+          for zip in dist/*.zip; do
+            country="$(basename "$zip" .zip)"
+            modified="$(TZ=UTC git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd -- "prices/$country")"
+            sha256="$(sha256sum "$zip" | cut -d' ' -f1)"
+            size="$(stat -c %s "$zip")"
+            index="$(jq -c --arg c "$country" --arg m "$modified" --arg h "$sha256" --argjson s "$size" \
+              '.[$c] = {modified: $m, sha256: $h, size: $s}' <<< "$index")"
+          done
+          jq . <<< "$index" | tee dist/index.json
+
       - name: Publish release
         uses: softprops/action-gh-release@v3
         with:
@@ -49,3 +67,4 @@ jobs:
           files: |
             dist/*.zip
             dist/*.zip.sha256
+            dist/index.json

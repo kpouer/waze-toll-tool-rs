@@ -11,6 +11,8 @@ const DEFAULT_URL: &str =
     "https://github.com/kpouer/waze-toll-tool-rs/releases/download/prices-latest/france.zip";
 /// Max size of a downloaded archive.
 const MAX_ARCHIVE_SIZE: u64 = 256 * 1024 * 1024;
+/// Max size of the downloaded `index.json`.
+const MAX_INDEX_SIZE: u64 = 1024 * 1024;
 
 #[derive(Debug, Error)]
 pub enum PriceSourceError {
@@ -84,26 +86,39 @@ impl PriceSource {
     }
 }
 
-/// Loads the prices from the local cache when there is one. The archive is downloaded (and the
-/// cache updated) only when there is no usable cache, or when `refresh` is requested.
+/// Loads the prices from the local cache when it is up to date. The archive is downloaded (and the
+/// cache updated) when there is no usable cache, when `refresh` is requested, or when the remote
+/// `index.json` says the country was modified since the cached copy was downloaded.
+/// Offline (index unreachable), a usable cache is kept as is.
 fn load_from_url(url: &str, refresh: bool) -> Result<Vec<RawFile>, PriceSourceError> {
     let cache_file = cache_path(url);
-    match &cache_file {
-        None => warn!("No cache directory available, prices cannot be cached"),
-        Some(path) if refresh => info!("Refresh requested, ignoring cache {path:?}"),
-        Some(path) if path.is_file() => info!("Cache found: {path:?}"),
-        Some(path) => info!("No cache at {path:?}, downloading {url}"),
+    if cache_file.is_none() {
+        warn!("No cache directory available, prices cannot be cached");
     }
-    if !refresh && let Some(path) = cache_file.as_ref().filter(|p| p.is_file()) {
-        match fs::File::open(path)
-            .map_err(PriceSourceError::from)
-            .and_then(load_from_zip)
-        {
-            Ok(files) => {
-                info!("prices loaded from cache {path:?}");
-                return Ok(files);
+    let remote_modified = match fetch_remote_modified(url) {
+        Ok(modified) => modified,
+        Err(e) => {
+            warn!("Unable to read the prices index: {e}");
+            None
+        }
+    };
+    if refresh {
+        info!("Refresh requested, ignoring cache");
+    } else if let Some(path) = cache_file.as_ref().filter(|p| p.is_file()) {
+        let cached_modified = read_cached_modified(path);
+        if remote_modified.is_some() && remote_modified != cached_modified {
+            info!("Cache {path:?} is outdated ({cached_modified:?} => {remote_modified:?})");
+        } else {
+            match fs::File::open(path)
+                .map_err(PriceSourceError::from)
+                .and_then(load_from_zip)
+            {
+                Ok(files) => {
+                    info!("prices loaded from cache {path:?}");
+                    return Ok(files);
+                }
+                Err(e) => warn!("Unable to read cached prices {path:?}: {e}"),
             }
-            Err(e) => warn!("Unable to read cached prices {path:?}: {e}, downloading {url}"),
         }
     }
     info!("Downloading prices from {url}");
@@ -111,8 +126,72 @@ fn load_from_url(url: &str, refresh: bool) -> Result<Vec<RawFile>, PriceSourceEr
     let files = load_from_zip(Cursor::new(&bytes))?;
     if let Some(path) = &cache_file {
         store_cache(path, &bytes);
+        store_cached_modified(path, remote_modified.as_deref());
     }
     Ok(files)
+}
+
+/// `index.json` is published next to the archives: `{"france": {"modified": "...", ...}, ...}`.
+fn index_url_and_country(url: &str) -> Option<(String, String)> {
+    let (base, file) = url.rsplit_once('/')?;
+    let country = file.strip_suffix(".zip")?;
+    Some((format!("{base}/index.json"), country.to_string()))
+}
+
+/// Last modification date of the country of `url` according to the remote index
+/// (`None` if the index has no entry for it).
+fn fetch_remote_modified(url: &str) -> Result<Option<String>, PriceSourceError> {
+    let Some((index_url, country)) = index_url_and_country(url) else {
+        return Ok(None);
+    };
+    info!("Reading prices index {index_url}");
+    let body = ureq::get(&index_url)
+        .call()
+        .map_err(|e| PriceSourceError::Http(e.to_string()))?
+        .body_mut()
+        .with_config()
+        .limit(MAX_INDEX_SIZE)
+        .read_to_string()
+        .map_err(|e| PriceSourceError::Http(e.to_string()))?;
+    parse_modified(&body, &country)
+}
+
+fn parse_modified(index: &str, country: &str) -> Result<Option<String>, PriceSourceError> {
+    let json: serde_json::Value =
+        serde_json::from_str(index).map_err(|e| PriceSourceError::Http(e.to_string()))?;
+    Ok(json
+        .get(country)
+        .and_then(|c| c.get("modified"))
+        .and_then(|m| m.as_str())
+        .map(str::to_string))
+}
+
+/// Sidecar file of a cached archive holding the `modified` date it was downloaded at.
+fn modified_path(cache: &Path) -> PathBuf {
+    cache.with_extension("modified")
+}
+
+fn read_cached_modified(cache: &Path) -> Option<String> {
+    fs::read_to_string(modified_path(cache))
+        .ok()
+        .map(|s| s.trim().to_string())
+}
+
+fn store_cached_modified(cache: &Path, modified: Option<&str>) {
+    let path = modified_path(cache);
+    let result = match modified {
+        Some(m) => fs::write(&path, m),
+        None => fs::remove_file(&path).or_else(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                Ok(())
+            } else {
+                Err(e)
+            }
+        }),
+    };
+    if let Err(e) = result {
+        warn!("Unable to store cache version {path:?}: {e}");
+    }
 }
 
 fn store_cache(path: &Path, bytes: &[u8]) {
@@ -246,6 +325,26 @@ mod tests {
         let data = build_zip(&[("france/flat/a.tsv", "x")]);
         let files = load_from_zip(Cursor::new(data)).unwrap();
         assert_eq!(files[0].path, PathBuf::from("france/flat/a.tsv"));
+    }
+
+    #[test]
+    fn index_url_is_next_to_the_zip() {
+        assert_eq!(
+            index_url_and_country("https://h/r/prices-latest/france.zip"),
+            Some(("https://h/r/prices-latest/index.json".into(), "france".into()))
+        );
+        assert_eq!(index_url_and_country("https://h/r/prices"), None);
+    }
+
+    #[test]
+    fn modified_is_read_from_index() {
+        let index = r#"{"france":{"modified":"2026-12-12T19:42:46Z","size":1}}"#;
+        assert_eq!(
+            parse_modified(index, "france").unwrap().as_deref(),
+            Some("2026-12-12T19:42:46Z")
+        );
+        assert_eq!(parse_modified(index, "spain").unwrap(), None);
+        assert!(parse_modified("nope", "france").is_err());
     }
 
     #[test]
