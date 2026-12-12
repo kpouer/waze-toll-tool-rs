@@ -1,0 +1,8 @@
+[package]
+name = "waze-toll-model"
+version = "0.1.0"
+edition = "2024"
+description = "Waze toll data model (tolls, sections, segments, entry/exit matrices)"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }

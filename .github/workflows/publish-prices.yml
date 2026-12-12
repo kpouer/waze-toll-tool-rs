@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # full history: index.json dates come from `git log`
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -23,23 +25,46 @@ jobs:
 #      - name: Validate price files
 #        run: cargo test --lib price_source
 
-      # Reproducible archive: sorted entries, fixed timestamps, no extra attributes.
+      # One reproducible archive per country (each top-level directory of prices/):
+      # sorted entries, fixed timestamps, no extra attributes.
       # Zipped from inside prices/ so entries look like `france/flat/...`.
-      - name: Build prices.zip
+      - name: Build prices zips
         run: |
+          mkdir -p dist
           cd prices
-          find . -type f | sed 's|^\./||' | LC_ALL=C sort > ../files.txt
-          xargs -a ../files.txt touch -d '2000-01-01 00:00:00 UTC'
-          zip -X -9 -q ../prices.zip -@ < ../files.txt
-          cd ..
-          sha256sum prices.zip | tee prices.zip.sha256
+          for dir in */; do
+            country="${dir%/}"
+            find "$country" -type f | LC_ALL=C sort > "../dist/$country.txt"
+            xargs -a "../dist/$country.txt" touch -d '2000-01-01 00:00:00 UTC'
+            zip -X -9 -q "../dist/$country.zip" -@ < "../dist/$country.txt"
+            rm "../dist/$country.txt"
+          done
+          cd ../dist
+          for f in *.zip; do sha256sum "$f" | tee "$f.sha256"; done
+
+      # index.json: last modification (last commit touching prices/<country>) of each country,
+      # read by the tool at startup to know whether its cached zip is outdated.
+      # Dates come from git (file mtimes are meaningless after a checkout).
+      - name: Build index.json
+        run: |
+          index='{}'
+          for zip in dist/*.zip; do
+            country="$(basename "$zip" .zip)"
+            modified="$(TZ=UTC git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd -- "prices/$country")"
+            sha256="$(sha256sum "$zip" | cut -d' ' -f1)"
+            size="$(stat -c %s "$zip")"
+            index="$(jq -c --arg c "$country" --arg m "$modified" --arg h "$sha256" --argjson s "$size" \
+              '.[$c] = {modified: $m, sha256: $h, size: $s}' <<< "$index")"
+          done
+          jq . <<< "$index" | tee dist/index.json
 
       - name: Publish release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: prices-latest
           name: Prices (latest)
-          body: Price files used by the tool, rebuilt on every change of `prices/`.
+          body: Price files used by the tool (one zip per country), rebuilt on every change of `prices/`.
           files: |
-            prices.zip
-            prices.zip.sha256
+            dist/*.zip
+            dist/*.zip.sha256
+            dist/index.json

@@ -1,0 +1,449 @@
+use log::{info, warn};
+#[cfg(not(target_arch = "wasm32"))]
+use std::fs;
+use std::io::{Cursor, Read, Seek};
+use std::path::{Component, Path, PathBuf};
+use thiserror::Error;
+
+/// Max size of a single `.tsv` file (also applied to zip entries, as a zip-bomb guard).
+const MAX_FILE_SIZE: u64 = 64 * 1024 * 1024;
+/// Default prices archive: the French prices published by the `publish-prices` workflow.
+#[cfg(not(target_arch = "wasm32"))]
+const DEFAULT_URL: &str =
+    "https://github.com/kpouer/waze-toll-tool-rs/releases/download/prices-latest/france.zip";
+/// Default prices archive on the web: GitHub release assets are not served with CORS headers, so
+/// the `pages` workflow publishes the archive next to the application (same origin).
+#[cfg(target_arch = "wasm32")]
+const DEFAULT_URL: &str = "france.zip";
+/// Max size of a downloaded archive.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_ARCHIVE_SIZE: u64 = 256 * 1024 * 1024;
+/// Max size of the downloaded `index.json`.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_INDEX_SIZE: u64 = 1024 * 1024;
+
+#[derive(Debug, Error)]
+pub enum PriceSourceError {
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("zip error: {0}")]
+    Zip(#[from] zip::result::ZipError),
+    #[error("download error: {0}")]
+    Http(String),
+}
+
+/// A price file read in memory. `path` is relative to the root of the prices tree
+/// (e.g. `france/flat/2024_APRR-1,2,4,8.tsv`): file names carry metadata used by parsers.
+#[derive(Debug, Clone)]
+pub(crate) struct RawFile {
+    pub(crate) path: PathBuf,
+    pub(crate) content: String,
+}
+
+impl RawFile {
+    pub(crate) fn new(path: impl Into<PathBuf>, content: String) -> Self {
+        Self {
+            path: path.into(),
+            content,
+        }
+    }
+
+    pub(crate) fn file_name(&self) -> Option<String> {
+        self.path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+    }
+}
+
+/// Where the prices come from.
+#[derive(Debug, Clone)]
+pub enum PriceSource {
+    /// A zip file on disk.
+    ZipFile(PathBuf),
+    /// A zip file downloaded over http(s).
+    ZipUrl(String),
+}
+
+impl PriceSource {
+    /// Whether the prices are downloaded (so a refresh makes sense).
+    pub fn is_remote(&self) -> bool {
+        matches!(self, Self::ZipUrl(_))
+    }
+
+    /// `http(s)://...` => `ZipUrl`, anything else => `ZipFile`.
+    pub fn parse(location: &str) -> Self {
+        if location.starts_with("http://") || location.starts_with("https://") {
+            Self::ZipUrl(location.to_string())
+        } else {
+            Self::ZipFile(PathBuf::from(location))
+        }
+    }
+
+    /// `WAZE_PRICES` (`.zip` file or http(s) url of a zip), defaulting to the published French prices.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_env() -> Self {
+        std::env::var("WAZE_PRICES")
+            .map_or_else(|_| Self::ZipUrl(DEFAULT_URL.into()), |v| Self::parse(&v))
+    }
+
+    /// On the web, the prices published next to the application.
+    #[cfg(target_arch = "wasm32")]
+    pub fn from_env() -> Self {
+        Self::ZipUrl(DEFAULT_URL.into())
+    }
+
+    /// Loads the files without blocking the caller (background thread natively, `fetch` on the
+    /// web) and gives them to `on_done`.
+    pub(crate) fn load_async(
+        &self,
+        refresh: bool,
+        on_done: impl FnOnce(Result<Vec<RawFile>, PriceSourceError>) + Send + 'static,
+    ) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let source = self.clone();
+            std::thread::spawn(move || on_done(source.load_with(refresh)));
+        }
+        #[cfg(target_arch = "wasm32")]
+        match self {
+            Self::ZipFile(path) => on_done(Err(PriceSourceError::Http(format!(
+                "local files are not available on the web: {path:?}"
+            )))),
+            Self::ZipUrl(url) => fetch_zip(url, refresh, on_done),
+        }
+    }
+
+    /// With `refresh`, a downloaded source is fetched again even if a cached copy exists.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn load_with(&self, refresh: bool) -> Result<Vec<RawFile>, PriceSourceError> {
+        match self {
+            Self::ZipFile(path) => load_from_zip(fs::File::open(path)?),
+            Self::ZipUrl(url) => load_from_url(url, refresh),
+        }
+    }
+}
+
+/// Loads the prices from the local cache when it is up to date. The archive is downloaded (and the
+/// cache updated) when there is no usable cache, when `refresh` is requested, or when the remote
+/// `index.json` says the country was modified since the cached copy was downloaded.
+/// Offline (index unreachable), a usable cache is kept as is.
+#[cfg(not(target_arch = "wasm32"))]
+fn load_from_url(url: &str, refresh: bool) -> Result<Vec<RawFile>, PriceSourceError> {
+    let cache_file = cache_path(url);
+    if cache_file.is_none() {
+        warn!("No cache directory available, prices cannot be cached");
+    }
+    let remote_modified = match fetch_remote_modified(url) {
+        Ok(modified) => modified,
+        Err(e) => {
+            warn!("Unable to read the prices index: {e}");
+            None
+        }
+    };
+    if refresh {
+        info!("Refresh requested, ignoring cache");
+    } else if let Some(path) = cache_file.as_ref().filter(|p| p.is_file()) {
+        let cached_modified = read_cached_modified(path);
+        if remote_modified.is_some() && remote_modified != cached_modified {
+            info!("Cache {path:?} is outdated ({cached_modified:?} => {remote_modified:?})");
+        } else {
+            match fs::File::open(path)
+                .map_err(PriceSourceError::from)
+                .and_then(load_from_zip)
+            {
+                Ok(files) => {
+                    info!("prices loaded from cache {path:?}");
+                    return Ok(files);
+                }
+                Err(e) => warn!("Unable to read cached prices {path:?}: {e}"),
+            }
+        }
+    }
+    info!("Downloading prices from {url}");
+    let bytes = download(url)?;
+    let files = load_from_zip(Cursor::new(&bytes))?;
+    if let Some(path) = &cache_file {
+        store_cache(path, &bytes);
+        store_cached_modified(path, remote_modified.as_deref());
+    }
+    Ok(files)
+}
+
+/// `index.json` is published next to the archives: `{"france": {"modified": "...", ...}, ...}`.
+#[cfg(not(target_arch = "wasm32"))]
+fn index_url_and_country(url: &str) -> Option<(String, String)> {
+    let (base, file) = url.rsplit_once('/')?;
+    let country = file.strip_suffix(".zip")?;
+    Some((format!("{base}/index.json"), country.to_string()))
+}
+
+/// Last modification date of the country of `url` according to the remote index
+/// (`None` if the index has no entry for it).
+#[cfg(not(target_arch = "wasm32"))]
+fn fetch_remote_modified(url: &str) -> Result<Option<String>, PriceSourceError> {
+    let Some((index_url, country)) = index_url_and_country(url) else {
+        return Ok(None);
+    };
+    info!("Reading prices index {index_url}");
+    let body = ureq::get(&index_url)
+        .call()
+        .map_err(|e| PriceSourceError::Http(e.to_string()))?
+        .body_mut()
+        .with_config()
+        .limit(MAX_INDEX_SIZE)
+        .read_to_string()
+        .map_err(|e| PriceSourceError::Http(e.to_string()))?;
+    parse_modified(&body, &country)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn parse_modified(index: &str, country: &str) -> Result<Option<String>, PriceSourceError> {
+    let json: serde_json::Value =
+        serde_json::from_str(index).map_err(|e| PriceSourceError::Http(e.to_string()))?;
+    Ok(json
+        .get(country)
+        .and_then(|c| c.get("modified"))
+        .and_then(|m| m.as_str())
+        .map(str::to_string))
+}
+
+/// Sidecar file of a cached archive holding the `modified` date it was downloaded at.
+#[cfg(not(target_arch = "wasm32"))]
+fn modified_path(cache: &Path) -> PathBuf {
+    cache.with_extension("modified")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_cached_modified(cache: &Path) -> Option<String> {
+    fs::read_to_string(modified_path(cache))
+        .ok()
+        .map(|s| s.trim().to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn store_cached_modified(cache: &Path, modified: Option<&str>) {
+    let path = modified_path(cache);
+    let result = match modified {
+        Some(m) => fs::write(&path, m),
+        None => fs::remove_file(&path).or_else(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                Ok(())
+            } else {
+                Err(e)
+            }
+        }),
+    };
+    if let Err(e) = result {
+        warn!("Unable to store cache version {path:?}: {e}");
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn store_cache(path: &Path, bytes: &[u8]) {
+    match write_cache(path, bytes) {
+        Ok(()) => info!("prices cached in {path:?}"),
+        Err(e) => warn!("Unable to cache prices in {path:?}: {e}"),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn write_cache(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    // write then rename, so a crash never leaves a truncated archive
+    let tmp = path.with_extension("zip.tmp");
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, path)
+}
+
+/// Per-user cache directory, if the environment gives one.
+#[cfg(not(target_arch = "wasm32"))]
+fn cache_dir() -> Option<PathBuf> {
+    let var = |name| {
+        std::env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let base = if cfg!(target_os = "windows") {
+        var("LOCALAPPDATA")?
+    } else if cfg!(target_os = "macos") {
+        var("HOME")?.join("Library/Caches")
+    } else {
+        var("XDG_CACHE_HOME").or_else(|| var("HOME").map(|h| h.join(".cache")))?
+    };
+    Some(base.join("waze-toll-tool-rs"))
+}
+
+/// Cache file of an url (stable FNV-1a hash of the url as file name).
+#[cfg(not(target_arch = "wasm32"))]
+fn cache_path(url: &str) -> Option<PathBuf> {
+    let hash = url.bytes().fold(0xcbf29ce484222325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+    });
+    Some(cache_dir()?.join(format!("prices-{hash:016x}.zip")))
+}
+
+fn is_tsv(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "tsv")
+}
+
+pub(crate) fn load_from_zip(reader: impl Read + Seek) -> Result<Vec<RawFile>, PriceSourceError> {
+    let mut archive = zip::ZipArchive::new(reader)?;
+    let mut files = Vec::new();
+    for i in 0..archive.len() {
+        let entry = archive.by_index(i)?;
+        if !entry.is_file() {
+            continue;
+        }
+        // enclosed_name rejects absolute paths and `..` (zip-slip)
+        let Some(path) = entry.enclosed_name() else {
+            warn!("Skipping unsafe zip entry {:?}", entry.name());
+            continue;
+        };
+        if !is_tsv(&path) {
+            continue;
+        }
+        let mut content = String::new();
+        match entry.take(MAX_FILE_SIZE).read_to_string(&mut content) {
+            Ok(_) => files.push(RawFile::new(strip_to_prices_root(&path), content)),
+            Err(e) => warn!("Unable to read zip entry {path:?}: {e}"),
+        }
+    }
+    Ok(files)
+}
+
+/// Archives (e.g. a GitHub repository zip) may wrap the tree in extra directories:
+/// drop everything up to and including a `prices` component, if there is one.
+fn strip_to_prices_root(path: &Path) -> PathBuf {
+    let components: Vec<Component> = path.components().collect();
+    let parent_count = components.len().saturating_sub(1);
+    components[..parent_count]
+        .iter()
+        .position(|c| c.as_os_str() == "prices")
+        .map_or_else(
+            || path.to_path_buf(),
+            |i| components[i + 1..].iter().collect(),
+        )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn download(url: &str) -> Result<Vec<u8>, PriceSourceError> {
+    info!("download prices from {url}");
+    ureq::get(url)
+        .call()
+        .map_err(|e| PriceSourceError::Http(e.to_string()))?
+        .body_mut()
+        .with_config()
+        .limit(MAX_ARCHIVE_SIZE)
+        .read_to_vec()
+        .map_err(|e| PriceSourceError::Http(e.to_string()))
+}
+
+/// The browser's HTTP cache handles caching; `refresh` bypasses it with a unique query.
+#[cfg(target_arch = "wasm32")]
+fn fetch_zip(
+    url: &str,
+    refresh: bool,
+    on_done: impl FnOnce(Result<Vec<RawFile>, PriceSourceError>) + Send + 'static,
+) {
+    let url = if refresh {
+        let sep = if url.contains('?') { '&' } else { '?' };
+        format!("{url}{sep}t={}", chrono::Utc::now().timestamp_millis())
+    } else {
+        url.to_string()
+    };
+    info!("Downloading prices from {url}");
+    ehttp::fetch(ehttp::Request::get(&url), move |response| {
+        let result = response
+            .map_err(PriceSourceError::Http)
+            .and_then(|r| {
+                if r.ok {
+                    Ok(r.bytes)
+                } else {
+                    Err(PriceSourceError::Http(format!(
+                        "{url}: {} {}",
+                        r.status, r.status_text
+                    )))
+                }
+            })
+            .and_then(|bytes| load_from_zip(Cursor::new(bytes)));
+        on_done(result);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn build_zip(entries: &[(&str, &str)]) -> Vec<u8> {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, content) in entries {
+            writer
+                .start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(content.as_bytes()).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn zip_strips_wrapping_dirs_and_ignores_non_tsv() {
+        let data = build_zip(&[
+            ("repo-main/prices/france/flat/a-1,2,3,4.tsv", "x"),
+            ("repo-main/prices/france/alias.csv", "y"),
+            ("repo-main/README.md", "z"),
+        ]);
+        let files = load_from_zip(Cursor::new(data)).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, PathBuf::from("france/flat/a-1,2,3,4.tsv"));
+        assert_eq!(files[0].content, "x");
+    }
+
+    #[test]
+    fn zip_without_prices_dir_keeps_path() {
+        let data = build_zip(&[("france/flat/a.tsv", "x")]);
+        let files = load_from_zip(Cursor::new(data)).unwrap();
+        assert_eq!(files[0].path, PathBuf::from("france/flat/a.tsv"));
+    }
+
+    #[test]
+    fn index_url_is_next_to_the_zip() {
+        assert_eq!(
+            index_url_and_country("https://h/r/prices-latest/france.zip"),
+            Some((
+                "https://h/r/prices-latest/index.json".into(),
+                "france".into()
+            ))
+        );
+        assert_eq!(index_url_and_country("https://h/r/prices"), None);
+    }
+
+    #[test]
+    fn modified_is_read_from_index() {
+        let index = r#"{"france":{"modified":"2026-12-12T19:42:46Z","size":1}}"#;
+        assert_eq!(
+            parse_modified(index, "france").unwrap().as_deref(),
+            Some("2026-12-12T19:42:46Z")
+        );
+        assert_eq!(parse_modified(index, "spain").unwrap(), None);
+        assert!(parse_modified("nope", "france").is_err());
+    }
+
+    #[test]
+    fn parse_location() {
+        assert!(matches!(
+            PriceSource::parse("https://x/y.zip"),
+            PriceSource::ZipUrl(_)
+        ));
+        assert!(matches!(
+            PriceSource::parse("a/b.ZIP"),
+            PriceSource::ZipFile(_)
+        ));
+        assert!(matches!(
+            PriceSource::parse("prices"),
+            PriceSource::ZipFile(_)
+        ));
+    }
+}
