@@ -32,10 +32,10 @@ pub struct TollApp {
 }
 
 /// Loads the prices in a background thread, and wakes the UI up when done.
-fn spawn_load(source: PriceSource, ctx: egui::Context) -> LoadState {
+fn spawn_load(source: PriceSource, refresh: bool, ctx: egui::Context) -> LoadState {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        let result = PriceCatalogs::from_source(&source).map_err(|e| e.to_string());
+        let result = PriceCatalogs::from_source_with(&source, refresh).map_err(|e| e.to_string());
         let _ = tx.send(result);
         ctx.request_repaint();
     });
@@ -59,7 +59,7 @@ impl TollApp {
         }
         egui_glass::set_backdrop(&cc.egui_ctx, rs, &wallpaper); // what the glass refracts
         let source = PriceSource::from_env();
-        let state = spawn_load(source.clone(), cc.egui_ctx.clone());
+        let state = spawn_load(source.clone(), false, cc.egui_ctx.clone());
         Self {
             page: Page::default(),
             source,
@@ -97,13 +97,24 @@ impl TollApp {
 
 impl eframe::App for TollApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let mut refresh = false;
         egui::Panel::left("nav_panel")
             .resizable(false)
             .show(ui, |ui| {
                 ui.add_space(4.0);
                 ui.selectable_value(&mut self.page, Page::UpdateMatrix, "Update matrix");
                 ui.selectable_value(&mut self.page, Page::Explore, "Explore");
+                if self.source.is_remote() {
+                    ui.separator();
+                    let loading = matches!(self.state, LoadState::Loading(_));
+                    refresh = ui
+                        .add_enabled(!loading, egui::Button::new("Refresh prices"))
+                        .clicked();
+                }
             });
+        if refresh {
+            self.state = spawn_load(self.source.clone(), true, ui.ctx().clone());
+        }
 
         self.poll_loading();
         match &mut self.state {
@@ -128,7 +139,7 @@ impl eframe::App for TollApp {
                     retry = ui.button("Retry").clicked();
                 });
                 if retry {
-                    self.state = spawn_load(self.source.clone(), ui.ctx().clone());
+                    self.state = spawn_load(self.source.clone(), false, ui.ctx().clone());
                 }
             }
             LoadState::Ready(pages) => match self.page {

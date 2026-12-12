@@ -20,7 +20,12 @@ pub(crate) struct PriceCatalogs {
 
 impl PriceCatalogs {
     pub fn from_source(source: &PriceSource) -> Result<Self, PriceSourceError> {
-        Ok(Self::from_files(&source.load()?))
+        Self::from_source_with(source, false)
+    }
+
+    /// With `refresh`, a downloaded source is fetched again and the local cache updated.
+    pub fn from_source_with(source: &PriceSource, refresh: bool) -> Result<Self, PriceSourceError> {
+        Ok(Self::from_files(&source.load_with(refresh)?))
     }
 
     /// Files are expected as `<catalog>/<folder>/<file>.tsv`.

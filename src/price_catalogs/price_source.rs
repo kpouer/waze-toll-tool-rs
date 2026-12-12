@@ -45,7 +45,6 @@ impl RawFile {
 /// Where the prices come from.
 #[derive(Debug, Clone)]
 pub enum PriceSource {
-    /// A directory containing one sub-directory per catalog.
     Dir(PathBuf),
     /// A zip file on disk.
     ZipFile(PathBuf),
@@ -54,6 +53,11 @@ pub enum PriceSource {
 }
 
 impl PriceSource {
+    /// Whether the prices are downloaded (so a refresh makes sense).
+    pub fn is_remote(&self) -> bool {
+        matches!(self, Self::ZipUrl(_))
+    }
+
     /// `http(s)://...` => `ZipUrl`, `*.zip` => `ZipFile`, anything else => `Dir`.
     pub fn parse(location: &str) -> Self {
         if location.starts_with("http://") || location.starts_with("https://") {
@@ -71,37 +75,51 @@ impl PriceSource {
             .map_or_else(|_| Self::Dir("prices".into()), |v| Self::parse(&v))
     }
 
-    pub(crate) fn load(&self) -> Result<Vec<RawFile>, PriceSourceError> {
+    /// With `refresh`, a downloaded source is fetched again even if a cached copy exists.
+    pub(crate) fn load_with(&self, refresh: bool) -> Result<Vec<RawFile>, PriceSourceError> {
         match self {
             Self::Dir(dir) => load_from_dir(dir),
             Self::ZipFile(path) => load_from_zip(fs::File::open(path)?),
-            Self::ZipUrl(url) => load_from_url(url),
+            Self::ZipUrl(url) => load_from_url(url, refresh),
         }
     }
 }
 
-/// Downloads the archive and keeps a copy in the local cache (best effort). If the download
-/// fails (offline...), the last cached copy is used when there is one.
-fn load_from_url(url: &str) -> Result<Vec<RawFile>, PriceSourceError> {
+/// Loads the prices from the local cache when there is one. The archive is downloaded (and the
+/// cache updated) only when there is no usable cache, or when `refresh` is requested.
+fn load_from_url(url: &str, refresh: bool) -> Result<Vec<RawFile>, PriceSourceError> {
     let cache_file = cache_path(url);
-    match download(url) {
-        Ok(bytes) => {
-            let files = load_from_zip(Cursor::new(&bytes))?;
-            if let Some(path) = &cache_file {
-                match write_cache(path, &bytes) {
-                    Ok(()) => info!("prices cached in {path:?}"),
-                    Err(e) => warn!("Unable to cache prices in {path:?}: {e}"),
-                }
+    match &cache_file {
+        None => warn!("No cache directory available, prices cannot be cached"),
+        Some(path) if refresh => info!("Refresh requested, ignoring cache {path:?}"),
+        Some(path) if path.is_file() => info!("Cache found: {path:?}"),
+        Some(path) => info!("No cache at {path:?}, downloading {url}"),
+    }
+    if !refresh && let Some(path) = cache_file.as_ref().filter(|p| p.is_file()) {
+        match fs::File::open(path)
+            .map_err(PriceSourceError::from)
+            .and_then(load_from_zip)
+        {
+            Ok(files) => {
+                info!("prices loaded from cache {path:?}");
+                return Ok(files);
             }
-            Ok(files)
+            Err(e) => warn!("Unable to read cached prices {path:?}: {e}, downloading {url}"),
         }
-        Err(e) => {
-            let Some(path) = cache_file.filter(|p| p.is_file()) else {
-                return Err(e);
-            };
-            warn!("{e}; using cached prices from {path:?}");
-            load_from_zip(fs::File::open(path)?)
-        }
+    }
+    info!("Downloading prices from {url}");
+    let bytes = download(url)?;
+    let files = load_from_zip(Cursor::new(&bytes))?;
+    if let Some(path) = &cache_file {
+        store_cache(path, &bytes);
+    }
+    Ok(files)
+}
+
+fn store_cache(path: &Path, bytes: &[u8]) {
+    match write_cache(path, bytes) {
+        Ok(()) => info!("prices cached in {path:?}"),
+        Err(e) => warn!("Unable to cache prices in {path:?}: {e}"),
     }
 }
 
