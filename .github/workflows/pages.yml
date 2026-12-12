@@ -4,8 +4,6 @@ name: pages
 # with the prices zips next to it (GitHub release assets are not served with CORS headers,
 # so the web app can only fetch them from its own origin).
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -39,7 +37,7 @@ jobs:
       - name: Build web app
         run: trunk build --release --public-url ./ --dist dist
 
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
 
@@ -51,4 +49,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
