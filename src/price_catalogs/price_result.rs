@@ -1,4 +1,4 @@
-use crate::audit::Audit;
+use crate::audit::{Audit, AuditProblem};
 use crate::price_catalogs::category::Category;
 use crate::price_catalogs::price_item::PriceItem;
 use chrono::{Datelike, Local};
@@ -40,27 +40,34 @@ impl PriceResult {
 
         match (forward, backward) {
             (Some(f), Some(b)) if b.year > f.year || (b.year == f.year && b.price > f.price) => {
-                audit.append(&format!(
-                    "Backward price is more up to date {} {}\t{}",
-                    category, self.entry, self.exit
+                audit.problems.push(AuditProblem::BackwardPriceMoreUpToDate(
+                    category,
+                    self.entry.clone(),
+                    self.exit.clone(),
                 ));
                 b.price
             }
             (Some(f), _) => {
                 if current_year != f.year {
-                    audit.append(&format!(
-                        "Price is obsolete {} {}\t{}, from file {:?}",
-                        category, self.entry, self.exit, f.path
-                    ));
+                    audit
+                        .problems
+                        .push(AuditProblem::ObsoletePrice(
+                            category,
+                            self.entry.clone(),
+                            self.exit.clone(),
+                            f.path.clone(),
+                        ));
                     audit.increment_obsolete_price();
                 }
                 f.price
             }
             (None, Some(b)) => {
                 if current_year != b.year {
-                    audit.append(&format!(
-                        "Backward price is obsolete {} {}\t{}, from file {:?}",
-                        category, self.entry, self.exit, b.path
+                    audit.problems.push(AuditProblem::BackwardPriceObsolete(
+                        category,
+                        self.entry.clone(),
+                        self.exit.clone(),
+                        b.path.clone(),
                     ));
                     audit.increment_obsolete_price();
                 }
@@ -68,9 +75,10 @@ impl PriceResult {
             }
             (None, None) => {
                 audit.increment(category);
-                audit.append(&format!(
-                    "Unknown price for {} {}\t{}",
-                    category, self.entry, self.exit
+                audit.problems.push(AuditProblem::UnknownPrice(
+                    category,
+                    self.entry.clone(),
+                    self.exit.clone(),
                 ));
                 0.0
             }

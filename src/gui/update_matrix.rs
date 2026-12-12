@@ -21,6 +21,53 @@ fn text_area(ui: &mut Ui, id: &str, text: &mut String) {
         });
 }
 
+/// Table des problèmes détectés lors de l'audit.
+fn audit_table(ui: &mut Ui, audit: &Audit) {
+    use egui_extras::{Column, TableBuilder};
+
+    let row_height = ui.spacing().interact_size.y;
+    TableBuilder::new(ui)
+        .id_salt("audit_table")
+        .striped(true)
+        .resizable(true)
+        .auto_shrink([false, false])
+        .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+        .column(Column::auto().at_least(80.0))
+        .column(Column::auto().at_least(70.0))
+        .column(Column::initial(150.0).at_least(60.0).clip(true))
+        .column(Column::initial(150.0).at_least(60.0).clip(true))
+        .column(Column::remainder().clip(true))
+        .header(row_height, |mut header| {
+            for title in ["Problem", "Category", "Entry", "Exit", "File"] {
+                header.col(|ui| {
+                    ui.strong(title);
+                });
+            }
+        })
+        .body(|body| {
+            body.rows(row_height, audit.problems.len(), |mut row| {
+                let problem = &audit.problems[row.index()];
+                row.col(|ui| {
+                    ui.label(problem.label());
+                });
+                row.col(|ui| {
+                    ui.label(problem.category().to_string());
+                });
+                row.col(|ui| {
+                    ui.label(problem.entry());
+                });
+                row.col(|ui| {
+                    ui.label(problem.exit());
+                });
+                row.col(|ui| {
+                    if let Some(path) = problem.path() {
+                        ui.label(path.display().to_string());
+                    }
+                });
+            });
+        });
+}
+
 /// Écran « Update matrix ».
 #[derive(Default)]
 pub struct UpdateMatrix {
@@ -60,8 +107,6 @@ impl UpdateMatrix {
             toll.fix_sections();
             if toll.has_entry_exit_rule() {
                 self.build_matrix(toll, &mut audit, price_catalog, Category::Motorcycle);
-                audit.new_line();
-                audit.new_line();
                 self.build_matrix(toll, &mut audit, price_catalog, Category::Car);
             }
         }
@@ -136,7 +181,7 @@ impl Widget for &mut UpdateMatrix {
                         });
                     });
                 egui::CentralPanel::default().show(ui, |ui| {
-                    text_area(ui, "bottom_left", &mut self.audit.buffer);
+                    audit_table(ui, &self.audit);
                 });
             });
 
