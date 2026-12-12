@@ -60,11 +60,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dir_and_zip_give_same_catalogs() {
-        let dir = PriceSource::Dir("prices".into());
-        let from_dir = PriceCatalogs::from_source(&dir).unwrap();
-        assert!(!from_dir.catalogs.is_empty());
-
+    fn zip_gives_catalogs() {
         let zip_path = std::env::temp_dir().join("waze_prices_test.zip");
         let status = std::process::Command::new("zip")
             .args(["-qr", zip_path.to_str().unwrap(), "prices"])
@@ -74,9 +70,6 @@ mod tests {
         }
         let from_zip = PriceCatalogs::from_source(&PriceSource::ZipFile(zip_path.clone())).unwrap();
         let _ = std::fs::remove_file(zip_path);
-        for (name, catalog) in &from_dir.catalogs {
-            assert_eq!(catalog.prices.len(), from_zip.catalogs[name].prices.len());
-        }
-        assert_eq!(from_dir.catalogs.len(), from_zip.catalogs.len());
+        assert!(!from_zip.catalogs.is_empty());
     }
 }

@@ -6,6 +6,9 @@ use thiserror::Error;
 
 /// Max size of a single `.tsv` file (also applied to zip entries, as a zip-bomb guard).
 const MAX_FILE_SIZE: u64 = 64 * 1024 * 1024;
+/// Default prices archive: the French prices published by the `publish-prices` workflow.
+const DEFAULT_URL: &str =
+    "https://github.com/kpouer/waze-toll-tool-rs/releases/download/prices-latest/france.zip";
 /// Max size of a downloaded archive.
 const MAX_ARCHIVE_SIZE: u64 = 256 * 1024 * 1024;
 
@@ -45,7 +48,6 @@ impl RawFile {
 /// Where the prices come from.
 #[derive(Debug, Clone)]
 pub enum PriceSource {
-    Dir(PathBuf),
     /// A zip file on disk.
     ZipFile(PathBuf),
     /// A zip file downloaded over http(s).
@@ -58,27 +60,24 @@ impl PriceSource {
         matches!(self, Self::ZipUrl(_))
     }
 
-    /// `http(s)://...` => `ZipUrl`, `*.zip` => `ZipFile`, anything else => `Dir`.
+    /// `http(s)://...` => `ZipUrl`, anything else => `ZipFile`.
     pub fn parse(location: &str) -> Self {
         if location.starts_with("http://") || location.starts_with("https://") {
             Self::ZipUrl(location.to_string())
-        } else if location.to_lowercase().ends_with(".zip") {
-            Self::ZipFile(PathBuf::from(location))
         } else {
-            Self::Dir(PathBuf::from(location))
+            Self::ZipFile(PathBuf::from(location))
         }
     }
 
-    /// `WAZE_PRICES` (directory, `.zip` file or http(s) url of a zip), defaulting to `prices`.
+    /// `WAZE_PRICES` (`.zip` file or http(s) url of a zip), defaulting to the published French prices.
     pub fn from_env() -> Self {
         std::env::var("WAZE_PRICES")
-            .map_or_else(|_| Self::Dir("prices".into()), |v| Self::parse(&v))
+            .map_or_else(|_| Self::ZipUrl(DEFAULT_URL.into()), |v| Self::parse(&v))
     }
 
     /// With `refresh`, a downloaded source is fetched again even if a cached copy exists.
     pub(crate) fn load_with(&self, refresh: bool) -> Result<Vec<RawFile>, PriceSourceError> {
         match self {
-            Self::Dir(dir) => load_from_dir(dir),
             Self::ZipFile(path) => load_from_zip(fs::File::open(path)?),
             Self::ZipUrl(url) => load_from_url(url, refresh),
         }
@@ -162,31 +161,6 @@ fn is_tsv(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "tsv")
 }
 
-pub(crate) fn load_from_dir(root: &Path) -> Result<Vec<RawFile>, PriceSourceError> {
-    info!("read prices from {root:?}");
-    let mut files = Vec::new();
-    visit(root, root, &mut files)?;
-    Ok(files)
-}
-
-fn visit(root: &Path, dir: &Path, files: &mut Vec<RawFile>) -> Result<(), PriceSourceError> {
-    for entry in fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            visit(root, &path, files)?;
-        } else if is_tsv(&path) {
-            match fs::read_to_string(&path) {
-                Ok(content) => {
-                    let relative = path.strip_prefix(root).unwrap_or(&path);
-                    files.push(RawFile::new(relative, content));
-                }
-                Err(e) => warn!("Unable to read {path:?}: {e}"),
-            }
-        }
-    }
-    Ok(())
-}
-
 pub(crate) fn load_from_zip(reader: impl Read + Seek) -> Result<Vec<RawFile>, PriceSourceError> {
     let mut archive = zip::ZipArchive::new(reader)?;
     let mut files = Vec::new();
@@ -258,7 +232,7 @@ mod tests {
     fn zip_strips_wrapping_dirs_and_ignores_non_tsv() {
         let data = build_zip(&[
             ("repo-main/prices/france/flat/a-1,2,3,4.tsv", "x"),
-            ("repo-main/prices/alias.csv", "y"),
+            ("repo-main/prices/france/alias.csv", "y"),
             ("repo-main/README.md", "z"),
         ]);
         let files = load_from_zip(Cursor::new(data)).unwrap();
@@ -284,6 +258,9 @@ mod tests {
             PriceSource::parse("a/b.ZIP"),
             PriceSource::ZipFile(_)
         ));
-        assert!(matches!(PriceSource::parse("prices"), PriceSource::Dir(_)));
+        assert!(matches!(
+            PriceSource::parse("prices"),
+            PriceSource::ZipFile(_)
+        ));
     }
 }
