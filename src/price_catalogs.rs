@@ -19,13 +19,20 @@ pub(crate) struct PriceCatalogs {
 }
 
 impl PriceCatalogs {
-    pub fn from_source(source: &PriceSource) -> Result<Self, PriceSourceError> {
-        Self::from_source_with(source, false)
+    /// Loads and parses the prices without blocking the caller, then gives them to `on_done`.
+    pub(crate) fn load_async(
+        source: &PriceSource,
+        refresh: bool,
+        on_done: impl FnOnce(Result<Self, PriceSourceError>) + Send + 'static,
+    ) {
+        source.load_async(refresh, move |files| {
+            on_done(files.map(|files| Self::from_files(&files)))
+        });
     }
 
-    /// With `refresh`, a downloaded source is fetched again and the local cache updated.
-    pub fn from_source_with(source: &PriceSource, refresh: bool) -> Result<Self, PriceSourceError> {
-        Ok(Self::from_files(&source.load_with(refresh)?))
+    #[cfg(test)]
+    fn from_source(source: &PriceSource) -> Result<Self, PriceSourceError> {
+        Ok(Self::from_files(&source.load_with(false)?))
     }
 
     /// Files are expected as `<catalog>/<folder>/<file>.tsv`.

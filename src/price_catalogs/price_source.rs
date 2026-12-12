@@ -1,4 +1,5 @@
 use log::{info, warn};
+#[cfg(not(target_arch = "wasm32"))]
 use std::fs;
 use std::io::{Cursor, Read, Seek};
 use std::path::{Component, Path, PathBuf};
@@ -7,11 +8,18 @@ use thiserror::Error;
 /// Max size of a single `.tsv` file (also applied to zip entries, as a zip-bomb guard).
 const MAX_FILE_SIZE: u64 = 64 * 1024 * 1024;
 /// Default prices archive: the French prices published by the `publish-prices` workflow.
+#[cfg(not(target_arch = "wasm32"))]
 const DEFAULT_URL: &str =
     "https://github.com/kpouer/waze-toll-tool-rs/releases/download/prices-latest/france.zip";
+/// Default prices archive on the web: GitHub release assets are not served with CORS headers, so
+/// the `pages` workflow publishes the archive next to the application (same origin).
+#[cfg(target_arch = "wasm32")]
+const DEFAULT_URL: &str = "france.zip";
 /// Max size of a downloaded archive.
+#[cfg(not(target_arch = "wasm32"))]
 const MAX_ARCHIVE_SIZE: u64 = 256 * 1024 * 1024;
 /// Max size of the downloaded `index.json`.
+#[cfg(not(target_arch = "wasm32"))]
 const MAX_INDEX_SIZE: u64 = 1024 * 1024;
 
 #[derive(Debug, Error)]
@@ -72,12 +80,41 @@ impl PriceSource {
     }
 
     /// `WAZE_PRICES` (`.zip` file or http(s) url of a zip), defaulting to the published French prices.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn from_env() -> Self {
         std::env::var("WAZE_PRICES")
             .map_or_else(|_| Self::ZipUrl(DEFAULT_URL.into()), |v| Self::parse(&v))
     }
 
+    /// On the web, the prices published next to the application.
+    #[cfg(target_arch = "wasm32")]
+    pub fn from_env() -> Self {
+        Self::ZipUrl(DEFAULT_URL.into())
+    }
+
+    /// Loads the files without blocking the caller (background thread natively, `fetch` on the
+    /// web) and gives them to `on_done`.
+    pub(crate) fn load_async(
+        &self,
+        refresh: bool,
+        on_done: impl FnOnce(Result<Vec<RawFile>, PriceSourceError>) + Send + 'static,
+    ) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let source = self.clone();
+            std::thread::spawn(move || on_done(source.load_with(refresh)));
+        }
+        #[cfg(target_arch = "wasm32")]
+        match self {
+            Self::ZipFile(path) => on_done(Err(PriceSourceError::Http(format!(
+                "local files are not available on the web: {path:?}"
+            )))),
+            Self::ZipUrl(url) => fetch_zip(url, refresh, on_done),
+        }
+    }
+
     /// With `refresh`, a downloaded source is fetched again even if a cached copy exists.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn load_with(&self, refresh: bool) -> Result<Vec<RawFile>, PriceSourceError> {
         match self {
             Self::ZipFile(path) => load_from_zip(fs::File::open(path)?),
@@ -90,6 +127,7 @@ impl PriceSource {
 /// cache updated) when there is no usable cache, when `refresh` is requested, or when the remote
 /// `index.json` says the country was modified since the cached copy was downloaded.
 /// Offline (index unreachable), a usable cache is kept as is.
+#[cfg(not(target_arch = "wasm32"))]
 fn load_from_url(url: &str, refresh: bool) -> Result<Vec<RawFile>, PriceSourceError> {
     let cache_file = cache_path(url);
     if cache_file.is_none() {
@@ -132,6 +170,7 @@ fn load_from_url(url: &str, refresh: bool) -> Result<Vec<RawFile>, PriceSourceEr
 }
 
 /// `index.json` is published next to the archives: `{"france": {"modified": "...", ...}, ...}`.
+#[cfg(not(target_arch = "wasm32"))]
 fn index_url_and_country(url: &str) -> Option<(String, String)> {
     let (base, file) = url.rsplit_once('/')?;
     let country = file.strip_suffix(".zip")?;
@@ -140,6 +179,7 @@ fn index_url_and_country(url: &str) -> Option<(String, String)> {
 
 /// Last modification date of the country of `url` according to the remote index
 /// (`None` if the index has no entry for it).
+#[cfg(not(target_arch = "wasm32"))]
 fn fetch_remote_modified(url: &str) -> Result<Option<String>, PriceSourceError> {
     let Some((index_url, country)) = index_url_and_country(url) else {
         return Ok(None);
@@ -156,6 +196,7 @@ fn fetch_remote_modified(url: &str) -> Result<Option<String>, PriceSourceError> 
     parse_modified(&body, &country)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn parse_modified(index: &str, country: &str) -> Result<Option<String>, PriceSourceError> {
     let json: serde_json::Value =
         serde_json::from_str(index).map_err(|e| PriceSourceError::Http(e.to_string()))?;
@@ -167,16 +208,19 @@ fn parse_modified(index: &str, country: &str) -> Result<Option<String>, PriceSou
 }
 
 /// Sidecar file of a cached archive holding the `modified` date it was downloaded at.
+#[cfg(not(target_arch = "wasm32"))]
 fn modified_path(cache: &Path) -> PathBuf {
     cache.with_extension("modified")
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn read_cached_modified(cache: &Path) -> Option<String> {
     fs::read_to_string(modified_path(cache))
         .ok()
         .map(|s| s.trim().to_string())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn store_cached_modified(cache: &Path, modified: Option<&str>) {
     let path = modified_path(cache);
     let result = match modified {
@@ -194,6 +238,7 @@ fn store_cached_modified(cache: &Path, modified: Option<&str>) {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn store_cache(path: &Path, bytes: &[u8]) {
     match write_cache(path, bytes) {
         Ok(()) => info!("prices cached in {path:?}"),
@@ -201,6 +246,7 @@ fn store_cache(path: &Path, bytes: &[u8]) {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn write_cache(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
@@ -212,6 +258,7 @@ fn write_cache(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// Per-user cache directory, if the environment gives one.
+#[cfg(not(target_arch = "wasm32"))]
 fn cache_dir() -> Option<PathBuf> {
     let var = |name| {
         std::env::var_os(name)
@@ -229,6 +276,7 @@ fn cache_dir() -> Option<PathBuf> {
 }
 
 /// Cache file of an url (stable FNV-1a hash of the url as file name).
+#[cfg(not(target_arch = "wasm32"))]
 fn cache_path(url: &str) -> Option<PathBuf> {
     let hash = url.bytes().fold(0xcbf29ce484222325_u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
@@ -279,6 +327,7 @@ fn strip_to_prices_root(path: &Path) -> PathBuf {
         )
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn download(url: &str) -> Result<Vec<u8>, PriceSourceError> {
     info!("download prices from {url}");
     ureq::get(url)
@@ -289,6 +338,38 @@ fn download(url: &str) -> Result<Vec<u8>, PriceSourceError> {
         .limit(MAX_ARCHIVE_SIZE)
         .read_to_vec()
         .map_err(|e| PriceSourceError::Http(e.to_string()))
+}
+
+/// The browser's HTTP cache handles caching; `refresh` bypasses it with a unique query.
+#[cfg(target_arch = "wasm32")]
+fn fetch_zip(
+    url: &str,
+    refresh: bool,
+    on_done: impl FnOnce(Result<Vec<RawFile>, PriceSourceError>) + Send + 'static,
+) {
+    let url = if refresh {
+        let sep = if url.contains('?') { '&' } else { '?' };
+        format!("{url}{sep}t={}", chrono::Utc::now().timestamp_millis())
+    } else {
+        url.to_string()
+    };
+    info!("Downloading prices from {url}");
+    ehttp::fetch(ehttp::Request::get(&url), move |response| {
+        let result = response
+            .map_err(PriceSourceError::Http)
+            .and_then(|r| {
+                if r.ok {
+                    Ok(r.bytes)
+                } else {
+                    Err(PriceSourceError::Http(format!(
+                        "{url}: {} {}",
+                        r.status, r.status_text
+                    )))
+                }
+            })
+            .and_then(|bytes| load_from_zip(Cursor::new(bytes)));
+        on_done(result);
+    });
 }
 
 #[cfg(test)]
@@ -331,7 +412,10 @@ mod tests {
     fn index_url_is_next_to_the_zip() {
         assert_eq!(
             index_url_and_country("https://h/r/prices-latest/france.zip"),
-            Some(("https://h/r/prices-latest/index.json".into(), "france".into()))
+            Some((
+                "https://h/r/prices-latest/index.json".into(),
+                "france".into()
+            ))
         );
         assert_eq!(index_url_and_country("https://h/r/prices"), None);
     }

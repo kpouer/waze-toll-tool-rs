@@ -1,0 +1,54 @@
+name: pages
+
+# Builds the wasm32 version of the tool with trunk and publishes it on GitHub Pages,
+# with the prices zips next to it (GitHub release assets are not served with CORS headers,
+# so the web app can only fetch them from its own origin).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install trunk
+        uses: jetli/trunk-action@v0.5.1
+        with:
+          version: latest
+
+      # The prices zips are added to dist by the Trunk.toml post_build hook.
+      # Relative public url: works whatever the Pages path (/<repo>/ or a custom domain).
+      - name: Build web app
+        run: trunk build --release --public-url ./ --dist dist
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

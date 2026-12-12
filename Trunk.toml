@@ -1,0 +1,5 @@
+# Put the prices zips next to the web app (the app fetches `france.zip` from its own origin).
+[[hooks]]
+stage = "post_build"
+command = "sh"
+command_arguments = ["scripts/build-prices-zips.sh"]

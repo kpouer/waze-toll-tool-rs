@@ -5,7 +5,6 @@ use crate::price_catalogs::PriceCatalogs;
 use crate::price_catalogs::price_source::PriceSource;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::thread;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Page {
@@ -31,12 +30,11 @@ pub struct TollApp {
     state: LoadState,
 }
 
-/// Loads the prices in a background thread, and wakes the UI up when done.
+/// Loads the prices without blocking the UI, and wakes the UI up when done.
 fn spawn_load(source: PriceSource, refresh: bool, ctx: egui::Context) -> LoadState {
     let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let result = PriceCatalogs::from_source_with(&source, refresh).map_err(|e| e.to_string());
-        let _ = tx.send(result);
+    PriceCatalogs::load_async(&source, refresh, move |result| {
+        let _ = tx.send(result.map_err(|e| e.to_string()));
         ctx.request_repaint();
     });
     LoadState::Loading(rx)
