@@ -3,7 +3,7 @@ use log::info;
 
 #[derive(Default)]
 pub(crate) struct Audit {
-    buffer: String,
+    pub(crate) buffer: String,
     fail_cars: usize,
     fail_motorcycles: usize,
     obsolete_prices: usize,

@@ -28,7 +28,7 @@ pub struct UpdateMatrix {
     name_normalizer_service: Arc<NameNormalizerService>,
     country: String,
     source: String,
-    audit: String,
+    audit: Audit,
     result: String,
     error: Option<String>,
 }
@@ -66,6 +66,7 @@ impl UpdateMatrix {
             }
         }
         self.result = serde_json::to_string(&tolls)?;
+        self.audit = audit;
         Ok(())
     }
 
@@ -135,7 +136,7 @@ impl Widget for &mut UpdateMatrix {
                         });
                     });
                 egui::CentralPanel::default().show(ui, |ui| {
-                    text_area(ui, "bottom_left", &mut self.audit);
+                    text_area(ui, "bottom_left", &mut self.audit.buffer);
                 });
             });
 
