@@ -1,9 +1,9 @@
 use crate::name_normalizer_service::NameNormalizerService;
 use crate::price_catalogs::category_price::CategoryPrice;
 use crate::price_catalogs::price_item::PriceItem;
+use crate::price_catalogs::price_source::RawFile;
 use log::info;
 use std::num::ParseFloatError;
-use crate::price_catalogs::price_source::RawFile;
 use std::path::Path;
 
 pub(crate) struct FlatPriceParser<'a> {

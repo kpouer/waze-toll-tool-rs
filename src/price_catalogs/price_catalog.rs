@@ -3,9 +3,9 @@ use crate::price_catalogs::category::Category;
 use crate::price_catalogs::folder_definition::FolderDefinition;
 use crate::price_catalogs::price_item::{PriceItem, PriceKey};
 use crate::price_catalogs::price_result::PriceResult;
+use crate::price_catalogs::price_source::RawFile;
 use log::{info, warn};
 use std::collections::HashMap;
-use crate::price_catalogs::price_source::RawFile;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -33,7 +33,10 @@ impl PriceCatalog {
         for folder_definition in folder_definitions {
             let dir = root_path.join(&folder_definition.folder);
             let mut found = false;
-            for file in files.iter().filter(|f| f.path.parent() == Some(dir.as_path())) {
+            for file in files
+                .iter()
+                .filter(|f| f.path.parent() == Some(dir.as_path()))
+            {
                 found = true;
                 if let Some(prices) = folder_definition
                     .price_parser_type
