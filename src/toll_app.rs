@@ -195,6 +195,13 @@ impl eframe::App for TollApp {
                         self.tolls.as_mut(),
                         self.parse_error.as_deref(),
                     );
+                    if let Some((entry, exit)) = pages.update_matrix.take_show_on_map()
+                        && let Some(tolls) = &self.tolls
+                    {
+                        let ids = pages.update_matrix.matching_sections(tolls, &entry, &exit);
+                        pages.map.highlight(ids);
+                        self.page = Page::Map;
+                    }
                 }
                 Page::Explore => {
                     egui::CentralPanel::default().show(ui, |ui| {
@@ -204,6 +211,13 @@ impl eframe::App for TollApp {
                     });
                 }
                 Page::Map => {
+                    if pages.map.has_highlight() {
+                        egui::Panel::top("map_highlight_bar").show(ui, |ui| {
+                            if ui.button("Show all sections").clicked() {
+                                pages.map.clear_highlight();
+                            }
+                        });
+                    }
                     egui::CentralPanel::default().show(ui, |ui| {
                         ui.centered_and_justified(|ui| {
                             pages.map.ui(ui, self.tolls.as_ref());

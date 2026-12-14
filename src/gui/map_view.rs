@@ -1,4 +1,5 @@
 use egui::{Color32, Context, Response, Sense, Stroke, Ui};
+use std::collections::HashSet;
 use walkers::sources::{Attribution, TileSource};
 use walkers::{HttpTiles, MapMemory, Plugin, Position, Projector, TileId};
 use waze_toll_model::Tolls;
@@ -9,6 +10,8 @@ pub(crate) struct MapView {
     position: Position,
     /// Bounding box (min lon, min lat, max lon, max lat) the view was last fitted to.
     fitted_bounds: Option<[f64; 4]>,
+    /// Ids of the sections drawn in red (the view is fitted on them).
+    highlighted: HashSet<String>,
 }
 
 impl MapView {
@@ -20,11 +23,30 @@ impl MapView {
             map_memory,
             position: Position::new(2.305749, 48.858904),
             fitted_bounds: None,
+            highlighted: HashSet::new(),
         }
     }
 
+    pub(crate) fn highlight(&mut self, section_ids: HashSet<String>) {
+        self.highlighted = section_ids;
+        // Force a new fit even if the bounds are unchanged.
+        self.fitted_bounds = None;
+    }
+
+    pub(crate) fn has_highlight(&self) -> bool {
+        !self.highlighted.is_empty()
+    }
+
+    pub(crate) fn clear_highlight(&mut self) {
+        self.highlight(HashSet::new());
+    }
+
     pub(crate) fn ui(&mut self, ui: &mut Ui, tolls: Option<&Tolls>) -> Response {
-        let bounds = tolls.and_then(section_bounds);
+        let highlighted = &self.highlighted;
+        let bounds = tolls.and_then(|t| {
+            section_bounds(t, |s| highlighted.contains(&s.section_id))
+                .or_else(|| section_bounds(t, |_| true))
+        });
         if bounds != self.fitted_bounds {
             if let Some(bounds) = bounds {
                 self.fit(bounds, ui.available_size());
@@ -32,7 +54,10 @@ impl MapView {
             self.fitted_bounds = bounds;
         }
         let map = walkers::Map::new(Some(&mut self.tiles), &mut self.map_memory, self.position)
-            .with_plugin(SectionsPlugin { tolls })
+            .with_plugin(SectionsPlugin {
+                tolls,
+                highlighted: &self.highlighted,
+            })
             .zoom_gesture(true)
             .double_click_to_zoom(true)
             .zoom_with_ctrl(true)
@@ -77,11 +102,15 @@ fn section_position(section: &waze_toll_model::Section) -> Option<(f64, f64)> {
     (*lon != 0.0 || *lat != 0.0).then_some((f64::from(*lon), f64::from(*lat)))
 }
 
-fn section_bounds(tolls: &Tolls) -> Option<[f64; 4]> {
+fn section_bounds(
+    tolls: &Tolls,
+    keep: impl Fn(&waze_toll_model::Section) -> bool,
+) -> Option<[f64; 4]> {
     tolls
         .tolls
         .iter()
         .flat_map(|toll| &toll.sections)
+        .filter(|s| keep(s))
         .filter_map(section_position)
         .fold(None, |acc, (lon, lat)| {
             Some(match acc {
@@ -96,6 +125,7 @@ const RADIUS: f32 = 5.0;
 
 struct SectionsPlugin<'a> {
     tolls: Option<&'a Tolls>,
+    highlighted: &'a HashSet<String>,
 }
 
 impl Plugin for SectionsPlugin<'_> {
@@ -112,6 +142,7 @@ impl Plugin for SectionsPlugin<'_> {
         let stroke = Stroke::new(1.5, Color32::from_rgb(10, 50, 200));
         let pointer = response.hover_pos();
         let mut hovered = None;
+        let mut red = Vec::new();
         for (toll, section) in tolls
             .tolls
             .iter()
@@ -121,10 +152,23 @@ impl Plugin for SectionsPlugin<'_> {
                 continue;
             };
             let center = projector.project(Position::new(lon, lat)).to_pos2();
-            painter.circle(center, RADIUS, fill, stroke);
+            if self.highlighted.contains(&section.section_id) {
+                red.push(center);
+            } else {
+                painter.circle(center, RADIUS, fill, stroke);
+            }
             if pointer.is_some_and(|p| p.distance(center) <= RADIUS + 2.0) {
                 hovered = Some((center, toll, section));
             }
+        }
+        // Drawn last, bigger, so they stay visible above the blue circles.
+        for center in red {
+            painter.circle(
+                center,
+                RADIUS + 2.0,
+                Color32::from_rgba_unmultiplied(255, 0, 0, 220),
+                Stroke::new(2.0, Color32::from_rgb(140, 0, 0)),
+            );
         }
         if let Some((center, toll, section)) = hovered {
             painter.circle_stroke(center, RADIUS + 2.0, Stroke::new(2.0, Color32::WHITE));

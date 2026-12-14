@@ -5,6 +5,7 @@ use crate::price_catalogs::category::Category;
 use crate::price_catalogs::price_catalog::PriceCatalog;
 use audit::AuditSort;
 use egui::{Button, Response, Ui};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use thiserror::Error;
@@ -41,6 +42,8 @@ pub struct UpdateMatrix {
     audit_sort: AuditSort,
     result: String,
     error: Option<String>,
+    /// Entry/exit (normalized names) of the audit row to show on the map.
+    show_on_map: Option<(String, String)>,
 }
 
 impl UpdateMatrix {
@@ -54,6 +57,30 @@ impl UpdateMatrix {
             country: "france".to_string(),
             ..Default::default()
         }
+    }
+
+    /// Takes the pending request to show an audit problem on the map.
+    pub(crate) fn take_show_on_map(&mut self) -> Option<(String, String)> {
+        self.show_on_map.take()
+    }
+
+    /// Ids of the sections whose normalized name is `entry` or `exit`.
+    pub(crate) fn matching_sections(
+        &self,
+        tolls: &Tolls,
+        entry: &str,
+        exit: &str,
+    ) -> HashSet<String> {
+        tolls
+            .tolls
+            .iter()
+            .flat_map(|toll| &toll.sections)
+            .filter(|s| {
+                let name = self.name_normalizer_service.normalize(&s.section_id);
+                name == entry || name == exit
+            })
+            .map(|s| s.section_id.clone())
+            .collect()
     }
 
     fn update_matrix(&mut self, tolls: &mut Tolls) -> Result<(), UpdateMatrixError> {
@@ -163,7 +190,11 @@ impl UpdateMatrix {
                         });
                     });
                 egui::CentralPanel::default().show(ui, |ui| {
-                    audit::audit_table(ui, &self.audit, &mut self.audit_sort);
+                    if let Some(problem) = audit::audit_table(ui, &self.audit, &mut self.audit_sort)
+                    {
+                        self.show_on_map =
+                            Some((problem.entry().to_string(), problem.exit().to_string()));
+                    }
                 });
             });
 

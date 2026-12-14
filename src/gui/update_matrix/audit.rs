@@ -1,4 +1,4 @@
-use crate::audit::Audit;
+use crate::audit::{Audit, AuditProblem};
 use egui::Ui;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -68,8 +68,18 @@ impl AuditSort {
     }
 }
 
+/// Label non sélectionnable : il laisse passer les clics à la ligne et garde le curseur par défaut.
+fn plain_label(text: impl Into<egui::WidgetText>) -> egui::Label {
+    egui::Label::new(text).selectable(false)
+}
+
 /// Table triable des problèmes détectés lors de l'audit.
-pub fn audit_table(ui: &mut Ui, audit: &Audit, sort: &mut AuditSort) {
+/// Retourne le problème sur lequel l'utilisateur a cliqué (pour l'afficher sur la carte).
+pub fn audit_table<'a>(
+    ui: &mut Ui,
+    audit: &'a Audit,
+    sort: &mut AuditSort,
+) -> Option<&'a AuditProblem> {
     use egui_extras::{Column, TableBuilder};
 
     if sort.order.len() != audit.problems.len() {
@@ -77,9 +87,11 @@ pub fn audit_table(ui: &mut Ui, audit: &Audit, sort: &mut AuditSort) {
     }
     let row_height = ui.spacing().interact_size.y;
     let mut clicked = None;
+    let mut selected = None;
     TableBuilder::new(ui)
         .id_salt("audit_table")
         .striped(true)
+        .sense(egui::Sense::click())
         .resizable(true)
         .auto_shrink([false, false])
         .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
@@ -102,26 +114,30 @@ pub fn audit_table(ui: &mut Ui, audit: &Audit, sort: &mut AuditSort) {
             body.rows(row_height, sort.order.len(), |mut row| {
                 let problem = &audit.problems[sort.order[row.index()]];
                 row.col(|ui| {
-                    ui.label(problem.label());
+                    ui.add(plain_label(problem.label()));
                 });
                 row.col(|ui| {
-                    ui.label(problem.category().to_string());
+                    ui.add(plain_label(problem.category().to_string()));
                 });
                 row.col(|ui| {
-                    ui.label(problem.entry());
+                    ui.add(plain_label(problem.entry()));
                 });
                 row.col(|ui| {
-                    ui.label(problem.exit());
+                    ui.add(plain_label(problem.exit()));
                 });
                 row.col(|ui| {
                     if let Some(path) = problem.path() {
-                        ui.label(path.display().to_string());
+                        ui.add(plain_label(path.display().to_string()));
                     }
                 });
+                if row.response().clicked() {
+                    selected = Some(problem);
+                }
             });
         });
     if let Some(column) = clicked {
         sort.toggle(column);
         sort.rebuild(audit);
     }
+    selected
 }
