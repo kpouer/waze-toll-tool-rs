@@ -34,6 +34,9 @@ enum LoadState {
 pub struct TollApp {
     tolls_rx: Receiver<Result<Tolls, String>>,
     json_tx: Sender<String>,
+    /// No threads on the web: the parser runs on the UI thread.
+    #[cfg(target_arch = "wasm32")]
+    parser: TollParser,
     tolls: Option<Tolls>,
     parse_error: Option<String>,
     page: Page,
@@ -71,10 +74,14 @@ impl TollApp {
         let state = spawn_load(source.clone(), false, cc.egui_ctx.clone());
         let (tolls_tx, tolls_rx) = channel();
         let (json_tx, json_rx) = channel();
-        TollParser::new(tolls_tx, json_rx, cc.egui_ctx.clone()).start();
+        let parser = TollParser::new(tolls_tx, json_rx, cc.egui_ctx.clone());
+        #[cfg(not(target_arch = "wasm32"))]
+        parser.start();
         Self {
             tolls_rx,
             json_tx,
+            #[cfg(target_arch = "wasm32")]
+            parser,
             tolls: None,
             parse_error: None,
             page: Page::default(),
@@ -116,6 +123,8 @@ impl TollApp {
 
 impl eframe::App for TollApp {
     fn logic(&mut self, _ctx: &Context, _frame: &mut Frame) {
+        #[cfg(target_arch = "wasm32")]
+        self.parser.pump();
         if let Some(result) = self.tolls_rx.try_iter().last() {
             // An invalid text invalidates the previous tolls: "Go" must not use stale data.
             match result {
