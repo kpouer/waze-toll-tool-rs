@@ -1,3 +1,4 @@
+use egui::Context;
 use log::{error, info};
 use std::sync::mpsc::Receiver;
 use std::sync::mpsc::Sender;
@@ -6,11 +7,20 @@ use waze_toll_model::Tolls;
 pub(crate) struct TollParser {
     tolls_tx: Sender<Result<Tolls, String>>,
     json_rx: Receiver<String>,
+    ctx: Context,
 }
 
 impl TollParser {
-    pub fn new(tolls_tx: Sender<Result<Tolls, String>>, json_rx: Receiver<String>) -> Self {
-        Self { tolls_tx, json_rx }
+    pub fn new(
+        tolls_tx: Sender<Result<Tolls, String>>,
+        json_rx: Receiver<String>,
+        ctx: Context,
+    ) -> Self {
+        Self {
+            tolls_tx,
+            json_rx,
+            ctx,
+        }
     }
 
     pub(crate) fn start(self) {
@@ -28,6 +38,8 @@ impl TollParser {
                 if self.tolls_tx.send(result).is_err() {
                     break;
                 }
+                // Wake the UI up, otherwise the result waits for the next input event.
+                self.ctx.request_repaint();
             }
         });
     }

@@ -71,7 +71,7 @@ impl TollApp {
         let state = spawn_load(source.clone(), false, cc.egui_ctx.clone());
         let (tolls_tx, tolls_rx) = channel();
         let (json_tx, json_rx) = channel();
-        TollParser::new(tolls_tx, json_rx).start();
+        TollParser::new(tolls_tx, json_rx, cc.egui_ctx.clone()).start();
         Self {
             tolls_rx,
             json_tx,
@@ -113,7 +113,7 @@ impl TollApp {
 }
 
 impl eframe::App for TollApp {
-    fn logic(&mut self, ctx: &Context, _frame: &mut Frame) {
+    fn logic(&mut self, _ctx: &Context, _frame: &mut Frame) {
         if let Some(result) = self.tolls_rx.try_iter().last() {
             // An invalid text invalidates the previous tolls: "Go" must not use stale data.
             match result {
@@ -126,7 +126,6 @@ impl eframe::App for TollApp {
                     self.parse_error = Some(e);
                 }
             }
-            ctx.request_repaint();
         }
     }
 

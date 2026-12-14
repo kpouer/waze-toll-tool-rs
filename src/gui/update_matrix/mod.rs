@@ -57,12 +57,13 @@ impl UpdateMatrix {
     }
 
     fn update_matrix(&mut self, tolls: &mut Tolls) -> Result<(), UpdateMatrixError> {
-        tolls.remove_price_matrices();
+        // Validate everything that can fail before touching `tolls`.
         let price_catalog = self
             .price_catalogs
             .catalogs
             .get(&self.country)
             .ok_or(UpdateMatrixError::UnsupportedCountry(self.country.clone()))?;
+        tolls.remove_price_matrices();
 
         let mut audit = Audit::default();
         for toll in &mut tolls.tolls {
