@@ -49,14 +49,12 @@ impl PriceResult {
             }
             (Some(f), _) => {
                 if current_year != f.year {
-                    audit
-                        .problems
-                        .push(AuditProblem::ObsoletePrice(
-                            category,
-                            self.entry.clone(),
-                            self.exit.clone(),
-                            f.path.clone(),
-                        ));
+                    audit.problems.push(AuditProblem::ObsoletePrice(
+                        category,
+                        self.entry.clone(),
+                        self.exit.clone(),
+                        f.path.clone(),
+                    ));
                     audit.increment_obsolete_price();
                 }
                 f.price

@@ -4,9 +4,12 @@ use crate::gui::update_matrix::UpdateMatrix;
 use crate::name_normalizer_service::NameNormalizerService;
 use crate::price_catalogs::PriceCatalogs;
 use crate::price_catalogs::price_source::PriceSource;
+use crate::toll_parser::TollParser;
+use eframe::Frame;
 use egui::Context;
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError, channel};
+use waze_toll_model::Tolls;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Page {
@@ -29,6 +32,9 @@ enum LoadState {
 }
 
 pub struct TollApp {
+    tolls_rx: Receiver<Tolls>,
+    json_tx: Sender<String>,
+    tolls: Option<Tolls>,
     page: Page,
     source: PriceSource,
     state: LoadState,
@@ -62,14 +68,20 @@ impl TollApp {
         egui_glass::set_backdrop(&cc.egui_ctx, rs, &wallpaper); // what the glass refracts
         let source = PriceSource::from_env();
         let state = spawn_load(source.clone(), false, cc.egui_ctx.clone());
+        let (tolls_tx, tolls_rx) = channel();
+        let (json_tx, json_rx) = channel();
+        TollParser::new(tolls_tx, json_rx).start();
         Self {
+            tolls_rx,
+            json_tx,
+            tolls: None,
             page: Page::default(),
             source,
             state,
         }
     }
 
-    fn build_pages(price_catalogs: PriceCatalogs, egui_ctx: &Context) -> Pages {
+    fn build_pages(&self, price_catalogs: PriceCatalogs, egui_ctx: &Context) -> Pages {
         let price_catalogs = Arc::new(price_catalogs);
         let name_normalizer_service = Arc::new(NameNormalizerService::default());
         Pages {
@@ -88,9 +100,7 @@ impl TollApp {
             return;
         };
         match rx.try_recv() {
-            Ok(Ok(catalogs)) => {
-                self.state = LoadState::Ready(Self::build_pages(catalogs, egui_ctx))
-            }
+            Ok(Ok(catalogs)) => self.state = LoadState::Ready(self.build_pages(catalogs, egui_ctx)),
             Ok(Err(e)) => self.state = LoadState::Failed(e),
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => {
@@ -101,6 +111,13 @@ impl TollApp {
 }
 
 impl eframe::App for TollApp {
+    fn logic(&mut self, ctx: &Context, _frame: &mut Frame) {
+        if let Ok(tolls) = self.tolls_rx.try_recv() {
+            self.tolls = Some(tolls);
+            ctx.request_repaint();
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let mut refresh = false;
         egui::Panel::left("nav_panel")
@@ -150,7 +167,9 @@ impl eframe::App for TollApp {
             }
             LoadState::Ready(pages) => match self.page {
                 Page::UpdateMatrix => {
-                    ui.add(&mut pages.update_matrix);
+                    pages
+                        .update_matrix
+                        .ui(ui, &self.json_tx, self.tolls.as_mut());
                 }
                 Page::Explore => {
                     egui::CentralPanel::default().show(ui, |ui| {

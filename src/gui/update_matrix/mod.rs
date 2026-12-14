@@ -4,24 +4,30 @@ use crate::price_catalogs::PriceCatalogs;
 use crate::price_catalogs::category::Category;
 use crate::price_catalogs::price_catalog::PriceCatalog;
 use audit::AuditSort;
-use egui::{Response, Ui, Widget};
+use egui::{Button, Response, Ui};
 use std::sync::Arc;
+use std::sync::mpsc::Sender;
 use thiserror::Error;
 use waze_toll_model::{EntryExitMatrix, Toll, Tolls};
 
 mod audit;
 
 /// Zone de texte multi-lignes qui remplit tout l'espace disponible.
-fn text_area(ui: &mut Ui, id: &str, text: &mut String) {
+///
+/// Retourne `true` si le texte a été modifié pendant cette frame.
+fn text_area(ui: &mut Ui, id: &str, text: &mut String) -> bool {
+    let mut changed = false;
     egui::ScrollArea::vertical()
         .id_salt(id)
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            ui.add_sized(
+            let response = ui.add_sized(
                 ui.available_size(),
                 egui::TextEdit::multiline(text).id_salt(id),
             );
+            changed = response.changed();
         });
+    changed
 }
 
 /// Écran « Update matrix ».
@@ -50,8 +56,7 @@ impl UpdateMatrix {
         }
     }
 
-    fn update_matrix(&mut self) -> Result<(), UpdateMatrixError> {
-        let mut tolls: Tolls = serde_json::from_str(&self.source)?;
+    fn update_matrix(&mut self, tolls: &mut Tolls) -> Result<(), UpdateMatrixError> {
         tolls.remove_price_matrices();
         let price_catalog = self
             .price_catalogs
@@ -111,10 +116,13 @@ impl UpdateMatrix {
             None => toll.entry_exit_matrix = Some(vec![matrix]),
         }
     }
-}
 
-impl Widget for &mut UpdateMatrix {
-    fn ui(self, ui: &mut Ui) -> Response {
+    pub(crate) fn ui(
+        &mut self,
+        ui: &mut Ui,
+        json_tx: &Sender<String>,
+        tolls: Option<&mut Tolls>,
+    ) -> Response {
         egui::Panel::left("left_panel")
             .resizable(true)
             .default_size(ui.available_width() / 2.0)
@@ -124,17 +132,23 @@ impl Widget for &mut UpdateMatrix {
                     .resizable(true)
                     .default_size(half)
                     .show(ui, |ui| {
-                        text_area(ui, "top_left", &mut self.source);
+                        if text_area(ui, "top_left", &mut self.source) {
+                            json_tx.send(self.source.clone()).unwrap();
+                        }
                     });
                 egui::Panel::top("go_panel")
                     .resizable(false)
                     .show_separator_line(false)
                     .show(ui, |ui| {
                         ui.vertical_centered(|ui| {
-                            if ui.button("Go").clicked() {
-                                if let Err(e) = self.update_matrix() {
-                                    self.error = Some(e.to_string());
+                            if let Some(tolls) = tolls {
+                                if ui.button("Go").clicked() {
+                                    if let Err(e) = self.update_matrix(tolls) {
+                                        self.error = Some(e.to_string());
+                                    }
                                 }
+                            } else {
+                                ui.add_enabled(false, Button::new("Go"));
                             }
                         });
                     });
