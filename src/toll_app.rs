@@ -1,21 +1,25 @@
+use crate::gui::map_view::MapView;
 use crate::gui::toll_explorer::TollExplorer;
 use crate::gui::update_matrix::UpdateMatrix;
 use crate::name_normalizer_service::NameNormalizerService;
 use crate::price_catalogs::PriceCatalogs;
 use crate::price_catalogs::price_source::PriceSource;
+use egui::Context;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Page {
     #[default]
-    UpdateMatrix,
     Explore,
+    Map,
+    UpdateMatrix,
 }
 
 struct Pages {
     update_matrix: UpdateMatrix,
     toll_explorer: TollExplorer,
+    map: MapView,
 }
 
 enum LoadState {
@@ -65,7 +69,7 @@ impl TollApp {
         }
     }
 
-    fn build_pages(price_catalogs: PriceCatalogs) -> Pages {
+    fn build_pages(price_catalogs: PriceCatalogs, egui_ctx: &Context) -> Pages {
         let price_catalogs = Arc::new(price_catalogs);
         let name_normalizer_service = Arc::new(NameNormalizerService::default());
         Pages {
@@ -74,16 +78,19 @@ impl TollApp {
                 Arc::clone(&name_normalizer_service),
             ),
             toll_explorer: TollExplorer::new(price_catalogs, name_normalizer_service),
+            map: MapView::new(egui_ctx),
         }
     }
 
     /// Moves from `Loading` to `Ready`/`Failed` once the background thread has answered.
-    fn poll_loading(&mut self) {
+    fn poll_loading(&mut self, egui_ctx: &Context) {
         let LoadState::Loading(rx) = &self.state else {
             return;
         };
         match rx.try_recv() {
-            Ok(Ok(catalogs)) => self.state = LoadState::Ready(Self::build_pages(catalogs)),
+            Ok(Ok(catalogs)) => {
+                self.state = LoadState::Ready(Self::build_pages(catalogs, egui_ctx))
+            }
             Ok(Err(e)) => self.state = LoadState::Failed(e),
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => {
@@ -100,8 +107,9 @@ impl eframe::App for TollApp {
             .resizable(false)
             .show(ui, |ui| {
                 ui.add_space(4.0);
-                ui.selectable_value(&mut self.page, Page::UpdateMatrix, "Update matrix");
                 ui.selectable_value(&mut self.page, Page::Explore, "Explore");
+                ui.selectable_value(&mut self.page, Page::Map, "Map");
+                ui.selectable_value(&mut self.page, Page::UpdateMatrix, "Update matrix");
                 if self.source.is_remote() {
                     ui.separator();
                     let loading = matches!(self.state, LoadState::Loading(_));
@@ -114,7 +122,7 @@ impl eframe::App for TollApp {
             self.state = spawn_load(self.source.clone(), true, ui.ctx().clone());
         }
 
-        self.poll_loading();
+        self.poll_loading(ui.ctx());
         match &mut self.state {
             LoadState::Loading(_) => {
                 egui::CentralPanel::default().show(ui, |ui| {
@@ -148,6 +156,13 @@ impl eframe::App for TollApp {
                     egui::CentralPanel::default().show(ui, |ui| {
                         ui.centered_and_justified(|ui| {
                             ui.add(&mut pages.toll_explorer);
+                        });
+                    });
+                }
+                Page::Map => {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        ui.centered_and_justified(|ui| {
+                            ui.add(&mut pages.map);
                         });
                     });
                 }
