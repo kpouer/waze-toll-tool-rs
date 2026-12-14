@@ -197,7 +197,7 @@ impl eframe::App for TollApp {
                 Page::Map => {
                     egui::CentralPanel::default().show(ui, |ui| {
                         ui.centered_and_justified(|ui| {
-                            ui.add(&mut pages.map);
+                            pages.map.ui(ui, self.tolls.as_ref());
                         });
                     });
                 }
