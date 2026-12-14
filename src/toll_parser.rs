@@ -15,7 +15,11 @@ impl TollParser {
 
     pub(crate) fn start(self) {
         std::thread::spawn(move || {
-            while let Ok(json) = self.json_rx.recv() {
+            while let Ok(mut json) = self.json_rx.recv() {
+                // Skip intermediate versions: only the latest text is worth parsing.
+                while let Ok(newer) = self.json_rx.try_recv() {
+                    json = newer;
+                }
                 info!("Received json of length {}", json.len());
                 match serde_json::from_str(&json) {
                     Ok(tolls) => self.tolls_tx.send(tolls).unwrap(),

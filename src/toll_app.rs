@@ -112,7 +112,7 @@ impl TollApp {
 
 impl eframe::App for TollApp {
     fn logic(&mut self, ctx: &Context, _frame: &mut Frame) {
-        if let Ok(tolls) = self.tolls_rx.try_recv() {
+        if let Some(tolls) = self.tolls_rx.try_iter().last() {
             self.tolls = Some(tolls);
             ctx.request_repaint();
         }
