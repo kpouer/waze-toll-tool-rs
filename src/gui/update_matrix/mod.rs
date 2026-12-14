@@ -134,8 +134,10 @@ impl UpdateMatrix {
                     .resizable(true)
                     .default_size(half)
                     .show(ui, |ui| {
-                        if text_area(ui, "top_left", &mut self.source) {
-                            json_tx.send(self.source.clone()).unwrap();
+                        if text_area(ui, "top_left", &mut self.source)
+                            && json_tx.send(self.source.clone()).is_err()
+                        {
+                            self.error = Some("JSON parser thread stopped".to_string());
                         }
                     });
                 egui::Panel::top("go_panel")
