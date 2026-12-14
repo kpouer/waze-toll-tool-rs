@@ -122,6 +122,7 @@ impl UpdateMatrix {
         ui: &mut Ui,
         json_tx: &Sender<String>,
         tolls: Option<&mut Tolls>,
+        parse_error: Option<&str>,
     ) -> Response {
         egui::Panel::left("left_panel")
             .resizable(true)
@@ -149,6 +150,12 @@ impl UpdateMatrix {
                                 }
                             } else {
                                 ui.add_enabled(false, Button::new("Go"));
+                            }
+                            if let Some(message) = parse_error {
+                                ui.colored_label(
+                                    ui.visuals().error_fg_color,
+                                    format!("Invalid JSON: {message}"),
+                                );
                             }
                         });
                     });

@@ -32,9 +32,10 @@ enum LoadState {
 }
 
 pub struct TollApp {
-    tolls_rx: Receiver<Tolls>,
+    tolls_rx: Receiver<Result<Tolls, String>>,
     json_tx: Sender<String>,
     tolls: Option<Tolls>,
+    parse_error: Option<String>,
     page: Page,
     source: PriceSource,
     state: LoadState,
@@ -75,6 +76,7 @@ impl TollApp {
             tolls_rx,
             json_tx,
             tolls: None,
+            parse_error: None,
             page: Page::default(),
             source,
             state,
@@ -112,8 +114,18 @@ impl TollApp {
 
 impl eframe::App for TollApp {
     fn logic(&mut self, ctx: &Context, _frame: &mut Frame) {
-        if let Some(tolls) = self.tolls_rx.try_iter().last() {
-            self.tolls = Some(tolls);
+        if let Some(result) = self.tolls_rx.try_iter().last() {
+            // An invalid text invalidates the previous tolls: "Go" must not use stale data.
+            match result {
+                Ok(tolls) => {
+                    self.tolls = Some(tolls);
+                    self.parse_error = None;
+                }
+                Err(e) => {
+                    self.tolls = None;
+                    self.parse_error = Some(e);
+                }
+            }
             ctx.request_repaint();
         }
     }
@@ -167,9 +179,12 @@ impl eframe::App for TollApp {
             }
             LoadState::Ready(pages) => match self.page {
                 Page::UpdateMatrix => {
-                    pages
-                        .update_matrix
-                        .ui(ui, &self.json_tx, self.tolls.as_mut());
+                    pages.update_matrix.ui(
+                        ui,
+                        &self.json_tx,
+                        self.tolls.as_mut(),
+                        self.parse_error.as_deref(),
+                    );
                 }
                 Page::Explore => {
                     egui::CentralPanel::default().show(ui, |ui| {

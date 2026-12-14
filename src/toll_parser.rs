@@ -4,12 +4,12 @@ use std::sync::mpsc::Sender;
 use waze_toll_model::Tolls;
 
 pub(crate) struct TollParser {
-    tolls_tx: Sender<Tolls>,
+    tolls_tx: Sender<Result<Tolls, String>>,
     json_rx: Receiver<String>,
 }
 
 impl TollParser {
-    pub fn new(tolls_tx: Sender<Tolls>, json_rx: Receiver<String>) -> Self {
+    pub fn new(tolls_tx: Sender<Result<Tolls, String>>, json_rx: Receiver<String>) -> Self {
         Self { tolls_tx, json_rx }
     }
 
@@ -21,9 +21,12 @@ impl TollParser {
                     json = newer;
                 }
                 info!("Received json of length {}", json.len());
-                match serde_json::from_str(&json) {
-                    Ok(tolls) => self.tolls_tx.send(tolls).unwrap(),
-                    Err(e) => error!("Failed to parse json: {e}"),
+                let result = serde_json::from_str(&json).map_err(|e| {
+                    error!("Failed to parse json: {e}");
+                    e.to_string()
+                });
+                if self.tolls_tx.send(result).is_err() {
+                    break;
                 }
             }
         });
