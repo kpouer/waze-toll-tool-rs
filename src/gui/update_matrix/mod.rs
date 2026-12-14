@@ -146,10 +146,10 @@ impl UpdateMatrix {
                     .show(ui, |ui| {
                         ui.vertical_centered(|ui| {
                             if let Some(tolls) = tolls {
-                                if ui.button("Go").clicked() {
-                                    if let Err(e) = self.update_matrix(tolls) {
-                                        self.error = Some(e.to_string());
-                                    }
+                                if ui.button("Go").clicked()
+                                    && let Err(e) = self.update_matrix(tolls)
+                                {
+                                    self.error = Some(e.to_string());
                                 }
                             } else {
                                 ui.add_enabled(false, Button::new("Go"));

@@ -27,7 +27,7 @@ struct Pages {
 
 enum LoadState {
     Loading(Receiver<Result<PriceCatalogs, String>>),
-    Ready(Pages),
+    Ready(Box<Pages>),
     Failed(String),
 }
 
@@ -83,7 +83,7 @@ impl TollApp {
         }
     }
 
-    fn build_pages(&self, price_catalogs: PriceCatalogs, egui_ctx: &Context) -> Pages {
+    fn build_pages(price_catalogs: PriceCatalogs, egui_ctx: &Context) -> Pages {
         let price_catalogs = Arc::new(price_catalogs);
         let name_normalizer_service = Arc::new(NameNormalizerService::default());
         Pages {
@@ -102,7 +102,9 @@ impl TollApp {
             return;
         };
         match rx.try_recv() {
-            Ok(Ok(catalogs)) => self.state = LoadState::Ready(self.build_pages(catalogs, egui_ctx)),
+            Ok(Ok(catalogs)) => {
+                self.state = LoadState::Ready(Box::new(Self::build_pages(catalogs, egui_ctx)));
+            }
             Ok(Err(e)) => self.state = LoadState::Failed(e),
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => {
