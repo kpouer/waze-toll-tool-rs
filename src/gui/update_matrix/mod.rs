@@ -100,7 +100,7 @@ impl UpdateMatrix {
                 self.build_matrix(toll, &mut audit, price_catalog, Category::Car);
             }
         }
-        self.result = serde_json::to_string(&tolls)?;
+        self.result = serde_json::to_string_pretty(&tolls)?;
         self.audit = audit;
         self.audit_sort.rebuild(&self.audit);
         Ok(())
@@ -161,10 +161,19 @@ impl UpdateMatrix {
                     .resizable(true)
                     .default_size(half)
                     .show(ui, |ui| {
-                        if text_area(ui, "top_left", &mut self.source)
-                            && json_tx.send(self.source.clone()).is_err()
-                        {
-                            self.error = Some("JSON parser thread stopped".to_string());
+                        let pasted = ui
+                            .input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
+                        if text_area(ui, "top_left", &mut self.source) {
+                            if pasted
+                                && let Ok(pretty) =
+                                    serde_json::from_str::<serde_json::Value>(&self.source)
+                                        .and_then(|value| serde_json::to_string_pretty(&value))
+                            {
+                                self.source = pretty;
+                            }
+                            if json_tx.send(self.source.clone()).is_err() {
+                                self.error = Some("JSON parser thread stopped".to_string());
+                            }
                         }
                     });
                 egui::Panel::top("go_panel")
