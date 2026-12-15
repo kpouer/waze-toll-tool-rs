@@ -172,14 +172,11 @@ impl UpdateMatrix {
                     .show_separator_line(false)
                     .show(ui, |ui| {
                         ui.vertical_centered(|ui| {
-                            if let Some(tolls) = tolls {
-                                if ui.button("Go").clicked()
-                                    && let Err(e) = self.update_matrix(tolls)
-                                {
-                                    self.error = Some(e.to_string());
-                                }
-                            } else {
-                                ui.add_enabled(false, Button::new("Go"));
+                            if ui.add_enabled(tolls.is_some(), Button::new("Go")).clicked()
+                                && let Some(tolls) = tolls
+                                && let Err(e) = self.update_matrix(tolls)
+                            {
+                                self.error = Some(e.to_string());
                             }
                             if let Some(message) = parse_error {
                                 ui.colored_label(
@@ -200,7 +197,15 @@ impl UpdateMatrix {
 
         let response = egui::CentralPanel::default()
             .show(ui, |ui| {
-                text_area(ui, "right", &mut self.result);
+                ui.vertical(|ui| {
+                    if ui
+                        .add_enabled(self.error.is_none(), Button::new("Copy"))
+                        .clicked()
+                    {
+                        ui.ctx().copy_text(self.result.clone());
+                    }
+                    text_area(ui, "right", &mut self.result);
+                })
             })
             .response;
 
