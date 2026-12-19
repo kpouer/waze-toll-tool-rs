@@ -408,6 +408,7 @@ mod tests {
         assert_eq!(files[0].path, PathBuf::from("france/flat/a.tsv"));
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn index_url_is_next_to_the_zip() {
         assert_eq!(
@@ -420,6 +421,7 @@ mod tests {
         assert_eq!(index_url_and_country("https://h/r/prices"), None);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn modified_is_read_from_index() {
         let index = r#"{"france":{"modified":"2026-12-12T19:42:46Z","size":1}}"#;
