@@ -24,21 +24,16 @@ impl Section {
                 return;
             };
             let permalink = &segment.permalink;
-            let query_string = match permalink.find("?") {
-                Some(f) => permalink.split_at(f).1,
-                None => permalink,
-            };
-            let arguments = query_string.split("&").collect::<Vec<&str>>();
+            let query_string = permalink
+                .split_once('?')
+                .map_or(permalink.as_str(), |(_, query)| query);
             let mut longitude = 0.0;
             let mut latitude = 0.0;
-            for argument in arguments {
-                if &argument[..4] == "lon=" {
-                    longitude = argument[4..].parse::<f32>().unwrap_or(0.0);
-                    continue;
-                }
-                if &argument[..4] == "lat=" {
-                    latitude = argument[4..].parse::<f32>().unwrap_or(0.0);
-                    continue;
+            for argument in query_string.split('&') {
+                if let Some(value) = argument.strip_prefix("lon=") {
+                    longitude = value.parse::<f32>().unwrap_or(0.0);
+                } else if let Some(value) = argument.strip_prefix("lat=") {
+                    latitude = value.parse::<f32>().unwrap_or(0.0);
                 }
             }
             self.location = Some(vec![longitude, latitude]);
@@ -63,5 +58,18 @@ mod tests {
         let mut section = Section::default();
         section.fix();
         assert_eq!(section.location, None);
+    }
+
+    #[test]
+    fn fix_reads_location_among_short_and_empty_arguments() {
+        let mut section = Section {
+            segments: vec![Segment {
+                permalink: "https://waze.com/editor?lon=2.5&s=1&é=é&&lat=48.5&".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        section.fix();
+        assert_eq!(section.location, Some(vec![2.5, 48.5]));
     }
 }
