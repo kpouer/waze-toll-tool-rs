@@ -10,7 +10,7 @@ pub struct Section {
     pub road_local_name: String,
     pub section_local_name: String,
     /// `[longitude, latitude]`
-    pub location: Option<Vec<f32>>,
+    pub location: Option<Vec<f64>>,
     pub segments: Vec<Segment>,
 }
 
@@ -31,9 +31,9 @@ impl Section {
             let mut latitude = 0.0;
             for argument in query_string.split('&') {
                 if let Some(value) = argument.strip_prefix("lon=") {
-                    longitude = value.parse::<f32>().unwrap_or(0.0);
+                    longitude = value.parse::<f64>().unwrap_or(0.0);
                 } else if let Some(value) = argument.strip_prefix("lat=") {
-                    latitude = value.parse::<f32>().unwrap_or(0.0);
+                    latitude = value.parse::<f64>().unwrap_or(0.0);
                 }
             }
             self.location = Some(vec![longitude, latitude]);
