@@ -30,7 +30,7 @@ impl PriceCatalogs {
         });
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     fn from_source(source: &PriceSource) -> Result<Self, PriceSourceError> {
         Ok(Self::from_files(&source.load_with(false)?))
     }
@@ -66,6 +66,7 @@ impl PriceCatalogs {
 mod tests {
     use super::*;
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn zip_gives_catalogs() {
         let zip_path = std::env::temp_dir().join("waze_prices_test.zip");
