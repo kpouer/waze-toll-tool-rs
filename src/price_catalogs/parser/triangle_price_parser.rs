@@ -39,8 +39,7 @@ impl<'a> TrianglePriceParser<'a> {
         for row in 0..row_count {
             let line_token = &line_tokens[row];
             let entry = self.name_normalizer_service.normalize(line_token.last()?);
-            for column in row + 1..row_count {
-                let line_tokens2 = &line_tokens[column];
+            for line_tokens2 in line_tokens.iter().take(row_count).skip(row + 1) {
                 let exit = self.name_normalizer_service.normalize(line_tokens2.last()?);
                 let value = line_tokens2
                     .get(row)?

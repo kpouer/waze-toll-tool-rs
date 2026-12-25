@@ -99,7 +99,7 @@ fn section_position(section: &waze_toll_model::Section) -> Option<(f64, f64)> {
     let [lon, lat] = section.location.as_deref()? else {
         return None;
     };
-    (*lon != 0.0 || *lat != 0.0).then_some((f64::from(*lon), f64::from(*lat)))
+    (*lon != 0.0 || *lat != 0.0).then_some((*lon, *lat))
 }
 
 fn section_bounds(
