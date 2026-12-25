@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::collections::HashMap;
 
 use crate::Segment;
@@ -12,6 +13,9 @@ pub struct Section {
     /// `[longitude, latitude]`
     pub location: Option<Vec<f64>>,
     pub segments: Vec<Segment>,
+    /// Fields unknown to this model, written back as they were read.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 impl Section {

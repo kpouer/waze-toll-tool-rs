@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EntryExitMatrix {
@@ -12,6 +13,9 @@ pub struct EntryExitMatrix {
     pub permit_id: String,
     #[serde(default)]
     pub limit_to_vehicles: Vec<String>,
+    /// Fields unknown to this model, written back as they were read.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 impl EntryExitMatrix {
@@ -27,6 +31,7 @@ impl EntryExitMatrix {
             each_section_is_entry_or_exit: default_true(),
             permit_id: permit_id.to_string(),
             limit_to_vehicles,
+            extra: Map::new(),
         }
     }
 }
