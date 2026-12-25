@@ -19,7 +19,10 @@ impl Section {
         if self.location.as_ref().is_none_or(|location| {
             location.len() != 2 || (location[0] == 0.0 && location[1] == 0.0)
         }) {
-            let segment = &self.segments[0];
+            // Without a segment there is no permalink to read the location from.
+            let Some(segment) = self.segments.first() else {
+                return;
+            };
             let permalink = &segment.permalink;
             let query_string = match permalink.find("?") {
                 Some(f) => permalink.split_at(f).1,
@@ -49,4 +52,16 @@ pub struct Sections {
     pub sections: Vec<Section>,
     #[serde(skip)]
     index: HashMap<String, usize>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fix_without_segments_keeps_location() {
+        let mut section = Section::default();
+        section.fix();
+        assert_eq!(section.location, None);
+    }
 }
