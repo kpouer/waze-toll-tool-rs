@@ -67,11 +67,10 @@ impl PriceCatalogs {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
 
-    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn zip_gives_catalogs() {
         let zip_path = std::env::temp_dir().join("waze_prices_test.zip");

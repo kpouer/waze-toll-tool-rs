@@ -1,0 +1,4 @@
+# Needs the wasm-bindgen-cli version matching the wasm-bindgen of Cargo.lock:
+# cargo install wasm-bindgen-cli --version 0.2.130
+[target.wasm32-unknown-unknown]
+runner = "wasm-bindgen-test-runner"

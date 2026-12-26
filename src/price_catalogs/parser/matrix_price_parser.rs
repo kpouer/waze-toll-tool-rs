@@ -78,6 +78,8 @@ impl<'a> MatrixPriceParser<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
     use std::path::Path;
 
     fn parse(path: &str, content: &str, category: Category) -> Option<Vec<PriceItem>> {

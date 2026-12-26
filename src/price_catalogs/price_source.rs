@@ -393,6 +393,8 @@ fn fetch_zip(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
     use std::io::Write;
 
     fn build_zip(entries: &[(&str, &str)]) -> Vec<u8> {
