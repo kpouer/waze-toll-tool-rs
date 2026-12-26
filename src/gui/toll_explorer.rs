@@ -177,24 +177,6 @@ impl TollExplorer {
         }
     }
 
-    // fn dump_price_items<'a>(&self, price_items: impl Iterator<Item = &'a PriceItem>) -> String {
-    //     let mut builder = String::with_capacity(2000000);
-    //     for price_item in price_items {
-    //         builder.push_str(&format!(
-    //             "{}\t{}\tCar : {} ({}) {:?}\tMoto : {} ({}) {:?}\n",
-    //             self.name_normalizer_service.print_key(&price_item.entry),
-    //             self.name_normalizer_service.print_key(&price_item.exit),
-    //             price_item.get_car_price(),
-    //             price_item.get_car_year(),
-    //             price_item.get_car_path(),
-    //             price_item.get_motorcycle_price(),
-    //             price_item.get_motorcycle_year(),
-    //             price_item.get_motorcycle_path(),
-    //         ));
-    //     }
-    //     builder
-    // }
-
     fn table_ui(&mut self, ui: &mut egui::Ui) {
         use egui_extras::{Column, TableBuilder};
 
