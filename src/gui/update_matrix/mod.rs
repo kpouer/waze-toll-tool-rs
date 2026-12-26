@@ -95,12 +95,12 @@ impl UpdateMatrix {
             .catalogs
             .get(&self.country)
             .ok_or(UpdateMatrixError::UnsupportedCountry(self.country.clone()))?;
-        tolls.remove_price_matrices();
-
         let mut audit = Audit::default();
         for toll in &mut tolls.tolls {
             toll.fix_sections();
+            // the other matrices can't be rebuilt, they are kept as they were read
             if toll.has_entry_exit_rule() {
+                toll.remove_price_matrices();
                 self.build_matrix(toll, &mut audit, price_catalog, Category::Motorcycle);
                 self.build_matrix(toll, &mut audit, price_catalog, Category::Car);
             }
@@ -253,4 +253,39 @@ pub(crate) enum UpdateMatrixError {
     SerdeJson(#[from] serde_json::Error),
     #[error("Unsupported country {0}")]
     UnsupportedCountry(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    #[test]
+    fn only_rebuilt_matrices_are_replaced() {
+        let catalog = PriceCatalog {
+            prices: HashMap::new(),
+        };
+        let price_catalogs = PriceCatalogs {
+            catalogs: HashMap::from([("france".to_string(), catalog)]),
+        };
+        let mut update_matrix = UpdateMatrix::new(Arc::new(price_catalogs), Arc::default());
+        let old = serde_json::json!([{ "old": true }]);
+        let mut tolls: Tolls = serde_json::from_value(serde_json::json!({
+            "tolls": [
+                { "rules": [], "entry_exit_matrix": old, "sections": [] },
+                { "rules": ["entry_exit_price"], "entry_exit_matrix": old, "sections": [] },
+            ]
+        }))
+        .unwrap();
+        let kept = tolls.tolls[0].entry_exit_matrix.clone();
+
+        update_matrix.update_matrix(&mut tolls).unwrap();
+
+        assert_eq!(tolls.tolls[0].entry_exit_matrix, kept);
+        // motorcycle and car, without the old one
+        let rebuilt = tolls.tolls[1].entry_exit_matrix.as_ref().unwrap();
+        assert_eq!(rebuilt.len(), 2);
+    }
 }

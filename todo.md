@@ -10,7 +10,7 @@
   - `motorcycle/2020_…` : L31.
 - [X] **PRIX-03** — **Nom tronqué** : `2020_Sanef-A4-A26-sud.tsv` (car), ligne 8 : la station est lue `OUEST` au lieu de `REIMS OUEST (THILLOIS)`. → `src/price_catalogs/parser/triangle_price_parser.rs`
 - [ ] **PRIX-04** — **Prix inconnu écrit `0.0` dans la matrice** (`price_result.rs`) : dans le JSON produit, il est indiscernable d'un trajet gratuit. → `src/price_catalogs/price_result.rs:67`
-- [ ] **PRIX-06** — **Toutes les matrices existantes sont supprimées** avant recalcul (`update_matrix`), y compris celles des péages sans règle `entry_exit_price`, qui ne sont pas reconstruites. → `src/gui/update_matrix/mod.rs:93`, `crates/waze-toll-model/src/toll.rs:48`
+- [X] **PRIX-06** — **Toutes les matrices existantes sont supprimées** avant recalcul (`update_matrix`), y compris celles des péages sans règle `entry_exit_price`, qui ne sont pas reconstruites. → `src/gui/update_matrix/mod.rs:93`, `crates/waze-toll-model/src/toll.rs:48`
 
 ## Plantages possibles
 

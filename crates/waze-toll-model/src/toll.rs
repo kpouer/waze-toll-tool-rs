@@ -49,12 +49,6 @@ pub struct Tolls {
     pub extra: Map<String, Value>,
 }
 
-impl Tolls {
-    pub fn remove_price_matrices(&mut self) {
-        self.tolls.iter_mut().for_each(Toll::remove_price_matrices);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
