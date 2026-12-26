@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{Cursor, Read, Seek};
 use std::path::{Component, Path, PathBuf};
 use thiserror::Error;
+use zip::read::ZipFile;
 
 /// Max size of a single `.tsv` file (also applied to zip entries, as a zip-bomb guard).
 const MAX_FILE_SIZE: u64 = 64 * 1024 * 1024;
@@ -41,13 +42,6 @@ pub(crate) struct RawFile {
 }
 
 impl RawFile {
-    pub(crate) fn new(path: impl Into<PathBuf>, content: String) -> Self {
-        Self {
-            path: path.into(),
-            content,
-        }
-    }
-
     pub(crate) fn file_name(&self) -> Option<String> {
         self.path
             .file_name()
@@ -97,7 +91,7 @@ impl PriceSource {
     pub(crate) fn load_async(
         &self,
         refresh: bool,
-        on_done: impl FnOnce(Result<Vec<RawFile>, PriceSourceError>) + Send + 'static,
+        on_done: impl FnOnce(Result<LoadResult, PriceSourceError>) + Send + 'static,
     ) {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -115,7 +109,7 @@ impl PriceSource {
 
     /// With `refresh`, a downloaded source is fetched again even if a cached copy exists.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn load_with(&self, refresh: bool) -> Result<Vec<RawFile>, PriceSourceError> {
+    pub(crate) fn load_with(&self, refresh: bool) -> Result<LoadResult, PriceSourceError> {
         match self {
             Self::ZipFile(path) => load_from_zip(fs::File::open(path)?),
             Self::ZipUrl(url) => load_from_url(url, refresh),
@@ -128,7 +122,7 @@ impl PriceSource {
 /// `index.json` says the country was modified since the cached copy was downloaded.
 /// Offline (index unreachable), a usable cache is kept as is.
 #[cfg(not(target_arch = "wasm32"))]
-fn load_from_url(url: &str, refresh: bool) -> Result<Vec<RawFile>, PriceSourceError> {
+fn load_from_url(url: &str, refresh: bool) -> Result<LoadResult, PriceSourceError> {
     let cache_file = cache_path(url);
     if cache_file.is_none() {
         warn!("No cache directory available, prices cannot be cached");
@@ -284,13 +278,23 @@ fn cache_path(url: &str) -> Option<PathBuf> {
     Some(cache_dir()?.join(format!("prices-{hash:016x}.zip")))
 }
 
-fn is_tsv(path: &Path) -> bool {
+fn is_price_file(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "tsv")
 }
 
-pub(crate) fn load_from_zip(reader: impl Read + Seek) -> Result<Vec<RawFile>, PriceSourceError> {
+fn is_alias_file(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name == "alias.csv")
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct LoadResult {
+    pub(crate) alias_file: Option<RawFile>,
+    pub(crate) price_files: Vec<RawFile>,
+}
+
+pub(crate) fn load_from_zip(reader: impl Read + Seek) -> Result<LoadResult, PriceSourceError> {
     let mut archive = zip::ZipArchive::new(reader)?;
-    let mut files = Vec::new();
+    let mut load_result = LoadResult::default();
     for i in 0..archive.len() {
         let entry = archive.by_index(i)?;
         if !entry.is_file() {
@@ -301,16 +305,30 @@ pub(crate) fn load_from_zip(reader: impl Read + Seek) -> Result<Vec<RawFile>, Pr
             warn!("Skipping unsafe zip entry {:?}", entry.name());
             continue;
         };
-        if !is_tsv(&path) {
-            continue;
-        }
-        let mut content = String::new();
-        match entry.take(MAX_FILE_SIZE).read_to_string(&mut content) {
-            Ok(_) => files.push(RawFile::new(strip_to_prices_root(&path), content)),
-            Err(e) => warn!("Unable to read zip entry {path:?}: {e}"),
+        if is_alias_file(&path) {
+            load_result.alias_file = read_raw_file(entry, &path);
+        } else if is_price_file(&path) {
+            if let Some(raw_file) = read_raw_file(entry, &path) {
+                load_result.price_files.push(raw_file);
+            }
         }
     }
-    Ok(files)
+    Ok(load_result)
+}
+
+fn read_raw_file(entry: ZipFile<impl Read + Seek>, path: &PathBuf) -> Option<RawFile> {
+    let mut content = String::new();
+    let raw_file = match entry.take(MAX_FILE_SIZE).read_to_string(&mut content) {
+        Ok(_) => Some(RawFile {
+            path: strip_to_prices_root(&path),
+            content,
+        }),
+        Err(e) => {
+            warn!("Unable to read zip entry {path:?}: {e}");
+            None
+        }
+    };
+    raw_file
 }
 
 /// Archives (e.g. a GitHub repository zip) may wrap the tree in extra directories:
@@ -345,7 +363,7 @@ fn download(url: &str) -> Result<Vec<u8>, PriceSourceError> {
 fn fetch_zip(
     url: &str,
     refresh: bool,
-    on_done: impl FnOnce(Result<Vec<RawFile>, PriceSourceError>) + Send + 'static,
+    on_done: impl FnOnce(Result<LoadResult, PriceSourceError>) + Send + 'static,
 ) {
     let url = if refresh {
         let sep = if url.contains('?') { '&' } else { '?' };
@@ -395,17 +413,23 @@ mod tests {
             ("repo-main/prices/france/alias.csv", "y"),
             ("repo-main/README.md", "z"),
         ]);
-        let files = load_from_zip(Cursor::new(data)).unwrap();
-        assert_eq!(files.len(), 1);
-        assert_eq!(files[0].path, PathBuf::from("france/flat/a-1,2,3,4.tsv"));
-        assert_eq!(files[0].content, "x");
+        let load_result = load_from_zip(Cursor::new(data)).unwrap();
+        assert_eq!(load_result.price_files.len(), 1);
+        assert_eq!(
+            load_result.price_files[0].path,
+            PathBuf::from("france/flat/a-1,2,3,4.tsv")
+        );
+        assert_eq!(load_result.price_files[0].content, "x");
     }
 
     #[test]
     fn zip_without_prices_dir_keeps_path() {
         let data = build_zip(&[("france/flat/a.tsv", "x")]);
-        let files = load_from_zip(Cursor::new(data)).unwrap();
-        assert_eq!(files[0].path, PathBuf::from("france/flat/a.tsv"));
+        let load_result = load_from_zip(Cursor::new(data)).unwrap();
+        assert_eq!(
+            load_result.price_files[0].path,
+            PathBuf::from("france/flat/a.tsv")
+        );
     }
 
     #[cfg(not(target_arch = "wasm32"))]

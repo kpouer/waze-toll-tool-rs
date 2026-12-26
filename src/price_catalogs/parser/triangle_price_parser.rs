@@ -69,3 +69,70 @@ impl<'a> TrianglePriceParser<'a> {
         Some(price_items)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    fn parse(path: &str, content: &str, category: Category) -> Option<Vec<PriceItem>> {
+        let service = NameNormalizerService::default();
+        let file = RawFile {
+            path: path.into(),
+            content: content.to_string(),
+        };
+        TrianglePriceParser::new(&service).get_price_grid(&file, category)
+    }
+
+    #[test]
+    fn reads_prices_from_the_column_of_the_first_station() {
+        // each row ends with its station name, preceded by the prices to the previous ones
+        let items = parse(
+            "2022_a.tsv",
+            "Aix-Nord\t\t\n1,1\tB\t\n3,1\t1.6\tC\n",
+            Category::Car,
+        )
+        .unwrap();
+
+        let pairs = items
+            .iter()
+            .map(|i| (i.entry.as_str(), i.exit.as_str(), i.get_car_price()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            pairs,
+            vec![
+                ("AIX NORD", "B", 1.1),
+                ("B", "AIX NORD", 1.1),
+                ("AIX NORD", "C", 3.1),
+                ("C", "AIX NORD", 3.1),
+                ("B", "C", 1.6),
+                ("C", "B", 1.6),
+            ]
+        );
+        assert!(items.iter().all(|i| i.motorcycle_price.is_none()));
+        assert!(items.iter().all(|i| i.get_car_year() == 2022));
+        assert_eq!(
+            items[0].car_price.as_ref().unwrap().path,
+            Path::new("2022_a.tsv")
+        );
+    }
+
+    #[test]
+    fn fills_the_requested_category() {
+        let items = parse("a.tsv", "A\t\n2\tB\n", Category::Motorcycle).unwrap();
+
+        assert_eq!(items[0].get_motorcycle_price(), 2.0);
+        assert_eq!(items[0].get_motorcycle_year(), 2019);
+        assert!(items[0].car_price.is_none());
+    }
+
+    #[test]
+    fn invalid_value_rejects_the_file() {
+        assert!(parse("a.tsv", "A\t\n-\tB\n", Category::Car).is_none());
+    }
+
+    #[test]
+    fn empty_file_gives_no_price() {
+        assert!(parse("a.tsv", "", Category::Car).unwrap().is_empty());
+    }
+}

@@ -74,18 +74,11 @@ impl PriceCatalog {
     pub(crate) fn get_price(&self, entry: String, exit: String) -> PriceResult {
         let price_item_forward = self.prices.get(&PriceKey::new(&entry, &exit));
         let price_item_backward = self.prices.get(&PriceKey::new(&exit, &entry));
-        if price_item_forward.is_none() || price_item_backward.is_none() {
-            return PriceResult {
-                entry,
-                exit,
-                ..Default::default()
-            };
-        }
-        PriceResult::new(
+        PriceResult {
             entry,
             exit,
-            Arc::clone(price_item_forward.unwrap()),
-            Arc::clone(price_item_backward.unwrap()),
-        )
+            price_item_forward: price_item_forward.cloned(),
+            price_item_backward: price_item_backward.cloned(),
+        }
     }
 }

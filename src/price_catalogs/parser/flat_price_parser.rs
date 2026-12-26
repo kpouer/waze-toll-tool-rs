@@ -88,3 +88,97 @@ impl<'a> FlatPriceParser<'a> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HEADER: &str = "Entry\tExit\tKm\tClass 1\tClass 5\n";
+
+    fn parse(path: &str, rows: &str) -> Option<Vec<PriceItem>> {
+        let service = NameNormalizerService::default();
+        let file = RawFile {
+            path: path.into(),
+            content: format!("{HEADER}{rows}"),
+        };
+        FlatPriceParser::new(&service).get_price_grid(&file)
+    }
+
+    #[test]
+    fn reads_columns_given_by_file_name() {
+        let items = parse(
+            "france/flat/2024_APRR-1,2,4,5.tsv",
+            "Aix-Nord\tSaint-Élie\t462,61\t58,20\t32,80\n",
+        )
+        .unwrap();
+
+        assert_eq!(items.len(), 1);
+        let item = &items[0];
+        assert_eq!(item.entry, "AIX NORD");
+        assert_eq!(item.exit, "SAINT ELIE");
+        assert_eq!(item.get_car_price(), 58.2);
+        assert_eq!(item.get_motorcycle_price(), 32.8);
+        assert_eq!(item.get_car_year(), 2024);
+        assert_eq!(item.get_motorcycle_year(), 2024);
+        assert_eq!(
+            item.car_price.as_ref().unwrap().path,
+            Path::new("france/flat/2024_APRR-1,2,4,5.tsv")
+        );
+    }
+
+    #[test]
+    fn keeps_the_direction_of_the_file() {
+        let items = parse("2024_A-2,1,4,5.tsv", "B\tA\t1\t2\t3\n").unwrap();
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].entry, "A");
+        assert_eq!(items[0].exit, "B");
+    }
+
+    #[test]
+    fn non_numeric_column_means_no_price_for_category() {
+        let items = parse("2024_A-1,2,4,x.tsv", "A\tB\t1\t2,5\t3\n").unwrap();
+
+        assert_eq!(items[0].get_car_price(), 2.5);
+        assert!(items[0].motorcycle_price.is_none());
+    }
+
+    #[test]
+    fn year_defaults_to_2019() {
+        let items = parse("APRR-1,2,4,5.tsv", "A\tB\t1\t2\t3\n").unwrap();
+
+        assert_eq!(items[0].get_car_year(), 2019);
+    }
+
+    #[test]
+    fn skips_rows_with_an_invalid_price() {
+        let items = parse(
+            "2024_A-1,2,4,5.tsv",
+            "A\tB\t1\t-\t3\nA\tC\t1\t2\t-\nA\tD\t1\t2\t3\n",
+        )
+        .unwrap();
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].exit, "D");
+    }
+
+    #[test]
+    fn invalid_entry_column_in_file_name_rejects_the_file() {
+        assert!(parse("2024_A-x,2,4,5.tsv", "A\tB\t1\t2\t3\n").is_none());
+    }
+
+    #[test]
+    fn applies_aliases() {
+        let service = NameNormalizerService::from_alias_csv("Old-Name,New Name");
+        let file = RawFile {
+            path: "2024_A-1,2,3,4.tsv".into(),
+            content: "header\nold name\tB\t1\t2".to_string(),
+        };
+
+        let items = FlatPriceParser::new(&service)
+            .get_price_grid(&file)
+            .unwrap();
+
+        assert_eq!(items[0].entry, "NEW NAME");
+    }
+}

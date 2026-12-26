@@ -74,3 +74,75 @@ impl<'a> MatrixPriceParser<'a> {
         Some(price_items)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    fn parse(path: &str, content: &str, category: Category) -> Option<Vec<PriceItem>> {
+        let service = NameNormalizerService::default();
+        let file = RawFile {
+            path: path.into(),
+            content: content.to_string(),
+        };
+        MatrixPriceParser::new(&service).get_price_grid(&file, category)
+    }
+
+    fn pairs(items: &[PriceItem]) -> Vec<(&str, &str, f32)> {
+        items
+            .iter()
+            .map(|i| (i.entry.as_str(), i.exit.as_str(), i.get_car_price()))
+            .collect()
+    }
+
+    #[test]
+    fn gives_both_directions_of_each_cell() {
+        // row entries and column exits do not have to be the same stations
+        let items = parse(
+            "2025_a.tsv",
+            "X\tC\tD\nAix-Nord\t1,5\t2\nB\t3\t4.25\n",
+            Category::Car,
+        )
+        .unwrap();
+
+        assert_eq!(
+            pairs(&items),
+            vec![
+                ("AIX NORD", "C", 1.5),
+                ("C", "AIX NORD", 1.5),
+                ("AIX NORD", "D", 2.0),
+                ("D", "AIX NORD", 2.0),
+                ("B", "C", 3.0),
+                ("C", "B", 3.0),
+                ("B", "D", 4.25),
+                ("D", "B", 4.25),
+            ]
+        );
+        assert!(items.iter().all(|i| i.motorcycle_price.is_none()));
+        assert!(items.iter().all(|i| i.get_car_year() == 2025));
+        assert_eq!(
+            items[0].car_price.as_ref().unwrap().path,
+            Path::new("2025_a.tsv")
+        );
+    }
+
+    #[test]
+    fn fills_the_requested_category() {
+        let items = parse("a.tsv", "X\tB\nA\t1\n", Category::Motorcycle).unwrap();
+
+        assert_eq!(items[0].get_motorcycle_price(), 1.0);
+        assert_eq!(items[0].get_motorcycle_year(), 2019);
+        assert!(items[0].car_price.is_none());
+    }
+
+    #[test]
+    fn invalid_value_rejects_the_file() {
+        assert!(parse("a.tsv", "X\tB\tC\nA\t1\t-\n", Category::Car).is_none());
+    }
+
+    #[test]
+    fn row_longer_than_header_rejects_the_file() {
+        assert!(parse("a.tsv", "X\tB\nA\t1\t2\n", Category::Car).is_none());
+    }
+}

@@ -1,4 +1,5 @@
 use crate::name_normalizer_service::NameNormalizerService;
+use crate::price_catalogs::price_source::LoadResult;
 use price_catalog::PriceCatalog;
 use price_source::{PriceSource, PriceSourceError, RawFile};
 use std::collections::HashMap;
@@ -26,20 +27,24 @@ impl PriceCatalogs {
         on_done: impl FnOnce(Result<Self, PriceSourceError>) + Send + 'static,
     ) {
         source.load_async(refresh, move |files| {
-            on_done(files.map(|files| Self::from_files(&files)))
+            on_done(files.map(|load_result| Self::from_files(load_result)))
         });
     }
 
     #[cfg(all(test, not(target_arch = "wasm32")))]
     fn from_source(source: &PriceSource) -> Result<Self, PriceSourceError> {
-        Ok(Self::from_files(&source.load_with(false)?))
+        Ok(Self::from_files(source.load_with(false)?))
     }
 
-    /// Files are expected as `<catalog>/<folder>/<file>.tsv`.
-    pub(crate) fn from_files(files: &[RawFile]) -> Self {
-        let name_normalizer_service = NameNormalizerService::default();
+    /// Files are expected as `<catalog>/<folder>/<file>.tsv`, plus `<catalog>/alias.csv`.
+    pub(crate) fn from_files(load_result: LoadResult) -> Self {
+        // Charge les alias globaux (un seul alias.csv à la racine de prices/)
+        let name_normalizer_service = load_result
+            .alias_file
+            .map(|f| NameNormalizerService::from_alias_csv(&f.content))
+            .unwrap_or_default();
         let mut by_catalog: HashMap<PathBuf, Vec<RawFile>> = HashMap::new();
-        for file in files {
+        for file in load_result.price_files {
             let mut components = file.path.components();
             if let (Some(catalog), Some(_)) = (components.next(), components.next()) {
                 by_catalog

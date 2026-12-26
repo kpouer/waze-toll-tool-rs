@@ -13,20 +13,6 @@ pub(crate) struct PriceResult {
 }
 
 impl PriceResult {
-    pub fn new(
-        entry: String,
-        exit: String,
-        price_item_forward: Arc<PriceItem>,
-        price_item_backward: Arc<PriceItem>,
-    ) -> PriceResult {
-        PriceResult {
-            entry,
-            exit,
-            price_item_forward: Some(price_item_forward),
-            price_item_backward: Some(price_item_backward),
-        }
-    }
-
     pub(crate) fn get_price(&self, category: Category, audit: &mut Audit) -> f32 {
         let current_year = Local::now().year() as u16;
         let forward = self
