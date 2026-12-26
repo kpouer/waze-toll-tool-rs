@@ -129,13 +129,23 @@ impl PriceSource {
 /// Loads the prices from the local cache when it is up to date. The archive is downloaded (and the
 /// cache updated) when there is no usable cache, when `refresh` is requested, or when the remote
 /// `index.json` says the country was modified since the cached copy was downloaded.
-/// Offline (index unreachable), a usable cache is kept as is.
+/// Offline (index unreachable), a usable cache is kept as is. An outdated cache is also used if the
+/// download fails, but not on `refresh`: the failure of an explicit request is reported.
 #[cfg(not(target_arch = "wasm32"))]
 fn load_from_url(url: &str, refresh: bool) -> Result<LoadResult, PriceSourceError> {
     let cache_file = cache_path(url);
     if cache_file.is_none() {
         warn!("No cache directory available, prices cannot be cached");
     }
+    load_with_cache(url, refresh, cache_file.as_deref())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn load_with_cache(
+    url: &str,
+    refresh: bool,
+    cache_file: Option<&Path>,
+) -> Result<LoadResult, PriceSourceError> {
     let remote_modified = match fetch_remote_modified(url) {
         Ok(modified) => modified,
         Err(e) => {
@@ -143,32 +153,52 @@ fn load_from_url(url: &str, refresh: bool) -> Result<LoadResult, PriceSourceErro
             None
         }
     };
+    let mut outdated_cache = None;
     if refresh {
         info!("Refresh requested, ignoring cache");
-    } else if let Some(path) = cache_file.as_ref().filter(|p| p.is_file()) {
+    } else if let Some(path) = cache_file.filter(|p| p.is_file()) {
         let cached_modified = read_cached_modified(path);
         if remote_modified.is_some() && remote_modified != cached_modified {
             info!("Cache {path:?} is outdated ({cached_modified:?} => {remote_modified:?})");
+            outdated_cache = Some(path);
         } else {
-            match fs::File::open(path)
-                .map_err(PriceSourceError::from)
-                .and_then(load_from_zip)
-            {
-                Ok(files) => {
-                    info!("prices loaded from cache {path:?}");
-                    return Ok(files);
-                }
+            match load_cache(path) {
+                Ok(files) => return Ok(files),
                 Err(e) => warn!("Unable to read cached prices {path:?}: {e}"),
             }
         }
     }
     info!("Downloading prices from {url}");
-    let bytes = download(url)?;
-    let files = load_from_zip(Cursor::new(&bytes))?;
-    if let Some(path) = &cache_file {
-        store_cache(path, &bytes);
-        store_cached_modified(path, remote_modified.as_deref());
+    let downloaded = download(url).and_then(|bytes| {
+        let files = load_from_zip(Cursor::new(&bytes))?;
+        Ok((bytes, files))
+    });
+    match downloaded {
+        Ok((bytes, files)) => {
+            if let Some(path) = cache_file {
+                store_cache(path, &bytes);
+                store_cached_modified(path, remote_modified.as_deref());
+            }
+            Ok(files)
+        }
+        Err(e) => {
+            let Some(path) = outdated_cache else {
+                return Err(e);
+            };
+            warn!("Unable to download prices, using the outdated cache: {e}");
+            // the download error is the one to report if the cache is unusable too
+            load_cache(path).map_err(|cache_error| {
+                warn!("Unable to read cached prices {path:?}: {cache_error}");
+                e
+            })
+        }
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn load_cache(path: &Path) -> Result<LoadResult, PriceSourceError> {
+    let files = load_from_zip(fs::File::open(path)?)?;
+    info!("prices loaded from cache {path:?}");
     Ok(files)
 }
 
@@ -494,6 +524,51 @@ mod tests {
             .build()
             .call();
         assert!(matches!(result, Err(ureq::Error::Timeout(_))), "{result:?}");
+    }
+
+    /// Serves an index announcing a newer version, and fails on the archive.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn broken_download_server() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/france.zip", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut request = [0; 1024];
+                let read = stream.read(&mut request).unwrap();
+                let response = if request[..read].starts_with(b"GET /index.json") {
+                    let body = r#"{"france":{"modified":"new"}}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                } else {
+                    "HTTP/1.1 500 Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()
+                };
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+        });
+        url
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn outdated_cache_is_used_when_the_download_fails() {
+        let url = broken_download_server();
+        let cache = std::env::temp_dir().join(format!("waze-net02-{}.zip", std::process::id()));
+        fs::write(&cache, build_zip(&[("france/flat/a.tsv", "x")])).unwrap();
+        store_cached_modified(&cache, Some("old"));
+
+        let loaded = load_with_cache(&url, false, Some(&cache));
+        let refreshed = load_with_cache(&url, true, Some(&cache));
+        let cached_modified = read_cached_modified(&cache);
+        fs::remove_file(&cache).unwrap();
+        fs::remove_file(modified_path(&cache)).unwrap();
+
+        assert_eq!(loaded.unwrap().price_files.len(), 1);
+        assert!(refreshed.is_err());
+        // still outdated, so the download is tried again next time
+        assert_eq!(cached_modified.as_deref(), Some("old"));
     }
 
     #[test]
