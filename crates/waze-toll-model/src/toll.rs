@@ -4,15 +4,21 @@ use serde_json::{Map, Value};
 use crate::{EntryExitMatrix, Section};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
 pub struct Toll {
+    #[serde(default)]
     pub toll_id: String,
+    #[serde(default)]
     pub road_local_name: String,
+    #[serde(default)]
     pub currency: String,
+    #[serde(default)]
     pub currency_code: String,
+    #[serde(default)]
     pub polyline: String,
+    #[serde(default)]
     #[serde(rename = "type")]
     pub toll_type: String,
+    #[serde(default)]
     pub rules: Vec<String>,
     pub entry_exit_matrix: Option<Vec<EntryExitMatrix>>,
     pub sections: Vec<Section>,
@@ -36,7 +42,6 @@ impl Toll {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
 pub struct Tolls {
     pub tolls: Vec<Toll>,
     /// Fields unknown to this model, written back as they were read.
@@ -64,6 +69,7 @@ mod tests {
                 "new_toll": "a",
                 "entry_exit_matrix": [{ "new_matrix": true }],
                 "sections": [{
+                    "section_id": "s",
                     "new_section": [1, 2],
                     "segments": [{ "new_segment": { "nested": null } }]
                 }]
@@ -79,6 +85,21 @@ mod tests {
             "/tolls/0/sections/0/segments/0/new_segment",
         ] {
             assert_eq!(output.pointer(pointer), input.pointer(pointer), "{pointer}");
+        }
+    }
+
+    #[test]
+    fn required_fields_cannot_be_missing() {
+        for (input, field) in [
+            (serde_json::json!({}), "tolls"),
+            (serde_json::json!({ "tolls": [{}] }), "sections"),
+            (
+                serde_json::json!({ "tolls": [{ "sections": [{}] }] }),
+                "section_id",
+            ),
+        ] {
+            let error = serde_json::from_value::<Tolls>(input).unwrap_err();
+            assert_eq!(error.to_string(), format!("missing field `{field}`"));
         }
     }
 }

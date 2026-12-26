@@ -5,13 +5,15 @@ use std::collections::HashMap;
 use crate::Segment;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
 pub struct Section {
     pub section_id: String,
+    #[serde(default)]
     pub road_local_name: String,
+    #[serde(default)]
     pub section_local_name: String,
     /// `[longitude, latitude]`
     pub location: Option<Vec<f64>>,
+    #[serde(default)]
     pub segments: Vec<Segment>,
     /// Fields unknown to this model, written back as they were read.
     #[serde(flatten)]
