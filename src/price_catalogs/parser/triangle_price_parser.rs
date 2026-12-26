@@ -26,7 +26,8 @@ impl<'a> TrianglePriceParser<'a> {
         let mut price_items = Vec::new();
         let line_tokens = lines
             .lines()
-            .map(|s| s.trim().split('\t').collect::<Vec<&str>>())
+            // keep leading tabs: they are empty cells, and dropping them would shift the columns
+            .map(|s| s.trim_end().split('\t').collect::<Vec<&str>>())
             .collect::<Vec<Vec<&str>>>();
         let row_count = line_tokens.len();
 
@@ -36,13 +37,27 @@ impl<'a> TrianglePriceParser<'a> {
         } else {
             2019
         };
+        // row n holds n prices followed by the station name, any further column is ignored
+        let names = line_tokens
+            .iter()
+            .enumerate()
+            .map(|(row, tokens)| {
+                let name = tokens.get(row);
+                if name.is_none() {
+                    error!("Missing column in {path:?} row {row} {tokens:?}");
+                }
+                name.map(|name| self.name_normalizer_service.normalize(name))
+            })
+            .collect::<Option<Vec<_>>>()?;
         for row in 0..row_count {
-            let line_token = &line_tokens[row];
-            let entry = self.name_normalizer_service.normalize(line_token.last()?);
-            for line_tokens2 in line_tokens.iter().take(row_count).skip(row + 1) {
-                let exit = self.name_normalizer_service.normalize(line_tokens2.last()?);
-                let value = line_tokens2
-                    .get(row)?
+            let entry = &names[row];
+            for (line_tokens2, exit) in line_tokens.iter().zip(&names).skip(row + 1) {
+                let cell = line_tokens2.get(row)?.trim();
+                if cell.is_empty() {
+                    // unknown price, only this pair is skipped
+                    continue;
+                }
+                let value = cell
                     .parse::<f32>()
                     .inspect_err(|_| {
                         error!(
@@ -131,6 +146,25 @@ mod tests {
     #[test]
     fn invalid_value_rejects_the_file() {
         assert!(parse("a.tsv", "A\t\n-\tB\n", Category::Car).is_none());
+    }
+
+    #[test]
+    fn empty_cell_skips_only_its_pair() {
+        let items = parse("a.tsv", "A\t\n\tB\n3\t\tC\n", Category::Car).unwrap();
+
+        let pairs = items
+            .iter()
+            .map(|i| (i.entry.as_str(), i.exit.as_str(), i.get_car_price()))
+            .collect::<Vec<_>>();
+        assert_eq!(pairs, vec![("A", "C", 3.0), ("C", "A", 3.0)]);
+    }
+
+    #[test]
+    fn columns_after_the_station_name_are_ignored() {
+        let items = parse("a.tsv", "A\n2\tB\t\t.\n3\t4\tC\tOTHER\n", Category::Car).unwrap();
+
+        let exits = items.iter().map(|i| i.exit.as_str()).collect::<Vec<_>>();
+        assert_eq!(exits, vec!["B", "A", "C", "A", "C", "B"]);
     }
 
     #[test]
