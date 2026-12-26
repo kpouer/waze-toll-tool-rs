@@ -208,7 +208,10 @@ impl UpdateMatrix {
             .show(ui, |ui| {
                 ui.vertical(|ui| {
                     if ui
-                        .add_enabled(self.error.is_none(), Button::new("Copy"))
+                        .add_enabled(
+                            self.error.is_none() && !self.result.is_empty(),
+                            Button::new("Copy"),
+                        )
                         .clicked()
                     {
                         ui.ctx().copy_text(self.result.clone());
