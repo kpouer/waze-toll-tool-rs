@@ -59,6 +59,11 @@ impl UpdateMatrix {
         }
     }
 
+    /// Replaces the prices used by the next "Go". The input, result and audit are kept.
+    pub(crate) fn set_price_catalogs(&mut self, price_catalogs: Arc<PriceCatalogs>) {
+        self.price_catalogs = price_catalogs;
+    }
+
     /// Takes the pending request to show an audit problem on the map.
     pub(crate) fn take_show_on_map(&mut self) -> Option<(String, String)> {
         self.show_on_map.take()
@@ -223,7 +228,7 @@ impl UpdateMatrix {
 
         if let Some(message) = &self.error {
             let mut close = false;
-            egui::Window::new("Erreur")
+            egui::Window::new("Error")
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])

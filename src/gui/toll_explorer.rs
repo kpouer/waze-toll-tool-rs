@@ -68,7 +68,7 @@ impl TollExplorer {
             .min()
             .cloned()
             .unwrap_or_default();
-        Self {
+        let mut explorer = Self {
             country,
             entry: String::new(),
             exit: String::new(),
@@ -81,7 +81,21 @@ impl TollExplorer {
             reversed: false,
             scroll_to_row: None,
             price_items: Vec::new(),
+        };
+        explorer.search();
+        explorer
+    }
+
+    /// Replaces the prices, keeping the filters and the sort order.
+    pub(crate) fn set_price_catalogs(&mut self, price_catalogs: Arc<PriceCatalogs>) {
+        self.price_catalogs = price_catalogs;
+        if !self.price_catalogs.catalogs.contains_key(&self.country)
+            && let Some(country) = self.price_catalogs.catalogs.keys().min()
+        {
+            self.country = country.clone();
         }
+        self.candidates_key = None;
+        self.search();
     }
 
     /// Recompute the entry/exit candidates if the country or the entry changed.

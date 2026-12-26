@@ -18,12 +18,12 @@
 
 ## Interface
 
-- [ ] **UI-01** — **« Refresh prices » efface la saisie** : le passage à `LoadState::Loading` détruit les pages (JSON collé, résultat, audit, filtres). Un échec du rafraîchissement laisse seulement l'écran d'erreur. → `src/toll_app.rs:161`
-- [ ] **UI-02** — Explore : le tableau est vide au démarrage, tant qu'on n'a touché ni un filtre ni le pays (`search()` n'est pas appelé). → `src/gui/toll_explorer.rs:83`
+- [X] **UI-01** — **« Refresh prices » efface la saisie** : le passage à `LoadState::Loading` détruit les pages (JSON collé, résultat, audit, filtres). Un échec du rafraîchissement laisse seulement l'écran d'erreur. → `src/toll_app.rs:161`
+- [X] **UI-02** — Explore : le tableau est vide au démarrage, tant qu'on n'a touché ni un filtre ni le pays (`search()` n'est pas appelé). → `src/gui/toll_explorer.rs:83`
 - [ ] **UI-03** — Update matrix : le pays est codé en dur (`"france"`), sans sélecteur. → `src/gui/update_matrix/mod.rs:57`
 - [X] **UI-04** — Update matrix : « Copy » est actif même sans résultat, et l'ancien résultat reste affiché après une modification du JSON source. → `src/gui/update_matrix/mod.rs:211`
 - [X] **UI-05** — Un JSON sans rapport (`{}`) est accepté comme une liste de péages vide, à cause de `#[serde(default)]`. → `crates/waze-toll-model/src/toll.rs:39`
-- [ ] **UI-06** — Libellés mélangés français / anglais (fenêtre « Erreur », le reste en anglais). → `src/gui/update_matrix/mod.rs:223`
+- [X] **UI-06** — Libellés mélangés français / anglais (fenêtre « Erreur », le reste en anglais). → `src/gui/update_matrix/mod.rs:223`
 
 ## Réseau et cache
 
