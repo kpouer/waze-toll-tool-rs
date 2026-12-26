@@ -3,6 +3,8 @@ use log::{info, warn};
 use std::fs;
 use std::io::{Cursor, Read, Seek};
 use std::path::{Component, Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Duration;
 use thiserror::Error;
 use zip::read::ZipFile;
 
@@ -22,6 +24,13 @@ const MAX_ARCHIVE_SIZE: u64 = 256 * 1024 * 1024;
 /// Max size of the downloaded `index.json`.
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_INDEX_SIZE: u64 = 1024 * 1024;
+/// Max duration of the DNS lookup, and of the connection setup.
+#[cfg(not(target_arch = "wasm32"))]
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Max time without receiving anything from the server. There is no limit on the whole download,
+/// so that a big archive on a slow connection still goes through.
+#[cfg(not(target_arch = "wasm32"))]
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Error)]
 pub enum PriceSourceError {
@@ -163,6 +172,17 @@ fn load_from_url(url: &str, refresh: bool) -> Result<LoadResult, PriceSourceErro
     Ok(files)
 }
 
+/// HTTP client that gives up on a server that stops answering.
+#[cfg(not(target_arch = "wasm32"))]
+fn http_agent(read_timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_resolve(Some(CONNECT_TIMEOUT))
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_per_read(Some(read_timeout))
+        .build()
+        .new_agent()
+}
+
 /// `index.json` is published next to the archives: `{"france": {"modified": "...", ...}, ...}`.
 #[cfg(not(target_arch = "wasm32"))]
 fn index_url_and_country(url: &str) -> Option<(String, String)> {
@@ -179,7 +199,8 @@ fn fetch_remote_modified(url: &str) -> Result<Option<String>, PriceSourceError> 
         return Ok(None);
     };
     info!("Reading prices index {index_url}");
-    let body = ureq::get(&index_url)
+    let body = http_agent(READ_TIMEOUT)
+        .get(&index_url)
         .call()
         .map_err(|e| PriceSourceError::Http(e.to_string()))?
         .body_mut()
@@ -348,7 +369,8 @@ fn strip_to_prices_root(path: &Path) -> PathBuf {
 #[cfg(not(target_arch = "wasm32"))]
 fn download(url: &str) -> Result<Vec<u8>, PriceSourceError> {
     info!("download prices from {url}");
-    ureq::get(url)
+    http_agent(READ_TIMEOUT)
+        .get(url)
         .call()
         .map_err(|e| PriceSourceError::Http(e.to_string()))?
         .body_mut()
@@ -393,9 +415,9 @@ fn fetch_zip(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
-    use std::io::Write;
 
     fn build_zip(entries: &[(&str, &str)]) -> Vec<u8> {
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -457,6 +479,21 @@ mod tests {
         );
         assert_eq!(parse_modified(index, "spain").unwrap(), None);
         assert!(parse_modified("nope", "france").is_err());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn silent_server_times_out() {
+        // the connection is accepted by the system but nothing is ever answered
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let result = http_agent(Duration::from_millis(200))
+            .get(&url)
+            .config()
+            .proxy(None)
+            .build()
+            .call();
+        assert!(matches!(result, Err(ureq::Error::Timeout(_))), "{result:?}");
     }
 
     #[test]

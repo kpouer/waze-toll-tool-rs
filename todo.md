@@ -27,7 +27,7 @@
 
 ## Réseau et cache
 
-- [ ] **NET-01** — Pas de délai maximal sur les requêtes `ureq` : le chargement peut rester bloqué. → `src/price_catalogs/price_source.rs:182`, `src/price_catalogs/price_source.rs:351`
+- [X] **NET-01** — Pas de délai maximal sur les requêtes `ureq` : le chargement peut rester bloqué. → `src/price_catalogs/price_source.rs:182`, `src/price_catalogs/price_source.rs:351`
 - [ ] **NET-02** — Si le cache est périmé et que le téléchargement échoue, le chargement échoue au lieu d'utiliser le cache. → `src/price_catalogs/price_source.rs:157`
 - [ ] **NET-03** — Une entrée zip de plus de 64 Mio est tronquée en silence. → `src/price_catalogs/price_source.rs:321`
 
