@@ -367,10 +367,10 @@ pub(crate) fn load_from_zip(reader: impl Read + Seek) -> Result<LoadResult, Pric
     Ok(load_result)
 }
 
+/// An entry bigger than [`MAX_FILE_SIZE`] is skipped: truncated prices would look valid.
 fn read_raw_file(entry: ZipFile<impl Read + Seek>, path: &PathBuf) -> Option<RawFile> {
-    let mut content = String::new();
-    let raw_file = match entry.take(MAX_FILE_SIZE).read_to_string(&mut content) {
-        Ok(_) => Some(RawFile {
+    match read_limited(entry, MAX_FILE_SIZE) {
+        Ok(content) => Some(RawFile {
             path: strip_to_prices_root(&path),
             content,
         }),
@@ -378,8 +378,18 @@ fn read_raw_file(entry: ZipFile<impl Read + Seek>, path: &PathBuf) -> Option<Raw
             warn!("Unable to read zip entry {path:?}: {e}");
             None
         }
-    };
-    raw_file
+    }
+}
+
+/// Reads the whole text, failing if it is longer than `limit` bytes.
+fn read_limited(reader: impl Read, limit: u64) -> std::io::Result<String> {
+    let mut bytes = Vec::new();
+    // one byte more than allowed, to tell a file of exactly `limit` bytes from a longer one
+    reader.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(std::io::Error::other(format!("bigger than {limit} bytes")));
+    }
+    String::from_utf8(bytes).map_err(std::io::Error::other)
 }
 
 /// Archives (e.g. a GitHub repository zip) may wrap the tree in extra directories:
@@ -569,6 +579,12 @@ mod tests {
         assert!(refreshed.is_err());
         // still outdated, so the download is tried again next time
         assert_eq!(cached_modified.as_deref(), Some("old"));
+    }
+
+    #[test]
+    fn too_long_content_is_refused_not_truncated() {
+        assert_eq!(read_limited(&b"abcd"[..], 4).unwrap(), "abcd");
+        assert!(read_limited(&b"abcde"[..], 4).is_err());
     }
 
     #[test]
