@@ -3,7 +3,7 @@ use crate::price_catalogs::category::Category;
 use crate::price_catalogs::category_price::CategoryPrice;
 use crate::price_catalogs::price_item::PriceItem;
 use crate::price_catalogs::price_source::RawFile;
-use log::{error, info};
+use log::{error, info, warn};
 
 pub(crate) struct MatrixPriceParser<'a> {
     pub(crate) name_normalizer_service: &'a NameNormalizerService,
@@ -36,7 +36,10 @@ impl<'a> MatrixPriceParser<'a> {
             .map(|s| s.trim().split('\t').collect::<Vec<&str>>())
             .collect::<Vec<Vec<&str>>>();
 
-        let header_line_tokens = &line_tokens[0];
+        let Some(header_line_tokens) = line_tokens.first() else {
+            warn!("No header line");
+            return None;
+        };
 
         for (row, line_token) in line_tokens.iter().enumerate().skip(1) {
             let entry = line_token[0];
@@ -78,9 +81,9 @@ impl<'a> MatrixPriceParser<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
-    use std::path::Path;
 
     fn parse(path: &str, content: &str, category: Category) -> Option<Vec<PriceItem>> {
         let service = NameNormalizerService::default();
