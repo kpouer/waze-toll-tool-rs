@@ -26,9 +26,7 @@ impl PriceCatalogs {
         refresh: bool,
         on_done: impl FnOnce(Result<Self, PriceSourceError>) + Send + 'static,
     ) {
-        source.load_async(refresh, move |files| {
-            on_done(files.map(|load_result| Self::from_files(load_result)))
-        });
+        source.load_async(refresh, move |files| on_done(files.map(Self::from_files)));
     }
 
     #[cfg(all(test, not(target_arch = "wasm32")))]

@@ -358,20 +358,20 @@ pub(crate) fn load_from_zip(reader: impl Read + Seek) -> Result<LoadResult, Pric
         };
         if is_alias_file(&path) {
             load_result.alias_file = read_raw_file(entry, &path);
-        } else if is_price_file(&path) {
-            if let Some(raw_file) = read_raw_file(entry, &path) {
-                load_result.price_files.push(raw_file);
-            }
+        } else if is_price_file(&path)
+            && let Some(raw_file) = read_raw_file(entry, &path)
+        {
+            load_result.price_files.push(raw_file);
         }
     }
     Ok(load_result)
 }
 
 /// An entry bigger than [`MAX_FILE_SIZE`] is skipped: truncated prices would look valid.
-fn read_raw_file(entry: ZipFile<impl Read + Seek>, path: &PathBuf) -> Option<RawFile> {
+fn read_raw_file(entry: ZipFile<impl Read + Seek>, path: &Path) -> Option<RawFile> {
     match read_limited(entry, MAX_FILE_SIZE) {
         Ok(content) => Some(RawFile {
-            path: strip_to_prices_root(&path),
+            path: strip_to_prices_root(path),
             content,
         }),
         Err(e) => {
