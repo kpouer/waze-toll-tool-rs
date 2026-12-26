@@ -70,20 +70,6 @@ fn try_receive(rx: &LoadReceiver) -> Option<Result<PriceCatalogs, String>> {
 
 impl TollApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let rs = cc
-            .wgpu_render_state
-            .as_ref()
-            .expect("eframe must use the wgpu renderer");
-        egui_glass::init(rs, 1);
-        // A gradient makes refraction visible; a uniform colour looks almost flat.
-        let mut wallpaper = egui::ColorImage::filled([256, 256], egui::Color32::WHITE);
-        for y in 0..256 {
-            for x in 0..256 {
-                wallpaper[(x, y)] =
-                    egui::Color32::from_rgb(70 + x as u8 / 2, 130, 180 + y as u8 / 4);
-            }
-        }
-        egui_glass::set_backdrop(&cc.egui_ctx, rs, &wallpaper); // what the glass refracts
         let source = PriceSource::from_env();
         let state = LoadState::Loading(spawn_load(source.clone(), false, cc.egui_ctx.clone()));
         let (tolls_tx, tolls_rx) = channel();
