@@ -2,8 +2,7 @@ use crate::name_normalizer_service::NameNormalizerService;
 use crate::price_catalogs::category_price::CategoryPrice;
 use crate::price_catalogs::price_item::PriceItem;
 use crate::price_catalogs::price_source::RawFile;
-use log::info;
-use std::num::ParseFloatError;
+use log::{error, info};
 use std::path::Path;
 
 pub(crate) struct FlatPriceParser<'a> {
@@ -22,16 +21,16 @@ impl<'a> FlatPriceParser<'a> {
         info!("Loading {path:?}");
         // 2020_APRR-1,2,4,8.tsv
         let file_name = file.file_name()?;
-        let end = file_name.split("-").collect::<Vec<&str>>();
-        // 1,2,4,8.tsv
-        let s = end[end.len() - 1];
-        let tokens = s[..s.len() - 4].split(",").collect::<Vec<&str>>();
-        let entry_index = tokens[0].parse::<usize>().ok()? - 1;
-        let exit_index = tokens[1].parse::<usize>().ok()? - 1;
-        let car_index = tokens[2].parse::<usize>().map(|v| v - 1).ok();
-        let motorcycle_index = tokens[3].parse::<usize>().map(|v| v - 1).ok();
+        let Some([entry_index, exit_index, car_index, motorcycle_index]) =
+            Self::column_indices(&file_name)
+        else {
+            error!("Invalid column indices in file name {path:?}");
+            return None;
+        };
+        let entry_index = entry_index?;
+        let exit_index = exit_index?;
         let year = if file_name.starts_with("202") {
-            file_name[..4].parse::<u16>().ok()?
+            file_name.get(..4)?.parse::<u16>().ok()?
         } else {
             2019
         };
@@ -43,37 +42,32 @@ impl<'a> FlatPriceParser<'a> {
                 .filter_map(|line| {
                     let line = line.trim().replace(',', ".");
                     let fields = line.split('\t').collect::<Vec<&str>>();
-                    self.get_default_price_item(
-                        path,
-                        self.name_normalizer_service.normalize(fields[entry_index]),
-                        self.name_normalizer_service.normalize(fields[exit_index]),
-                        year,
-                        &fields,
-                        car_index,
-                        motorcycle_index,
-                    )
-                    .ok()
+                    Some(PriceItem::new(
+                        self.name_normalizer_service
+                            .normalize(fields.get(entry_index)?),
+                        self.name_normalizer_service
+                            .normalize(fields.get(exit_index)?),
+                        Self::extract_price(path, year, &fields, car_index)?,
+                        Self::extract_price(path, year, &fields, motorcycle_index)?,
+                    ))
                 })
                 .collect(),
         )
     }
 
-    pub(crate) fn get_default_price_item(
-        &self,
-        path: &Path,
-        entry: String,
-        exit: String,
-        year: u16,
-        fields: &[&str],
-        car_index: Option<usize>,
-        motor_cycle_index: Option<usize>,
-    ) -> Result<PriceItem, ParseFloatError> {
-        Ok(PriceItem::new(
-            entry,
-            exit,
-            Self::extract_price(path, year, fields, car_index)?,
-            Self::extract_price(path, year, fields, motor_cycle_index)?,
-        ))
+    /// Zero-based columns given by the end of the file name, e.g. `2020_APRR-1,2,4,8.tsv`.
+    /// A column which is not a positive number is `None`.
+    fn column_indices(file_name: &str) -> Option<[Option<usize>; 4]> {
+        let (_, columns) = file_name.strip_suffix(".tsv")?.rsplit_once('-')?;
+        let mut tokens = columns
+            .split(',')
+            .map(|token| token.parse::<usize>().ok()?.checked_sub(1));
+        Some([
+            tokens.next()?,
+            tokens.next()?,
+            tokens.next()?,
+            tokens.next()?,
+        ])
     }
 
     fn extract_price(
@@ -81,10 +75,10 @@ impl<'a> FlatPriceParser<'a> {
         year: u16,
         fields: &[&str],
         index: Option<usize>,
-    ) -> Result<Option<CategoryPrice>, ParseFloatError> {
-        index.map_or(Ok(None), |index| {
-            let price = fields[index].parse()?;
-            Ok(Some(CategoryPrice::new(path.to_owned(), price, year)))
+    ) -> Option<Option<CategoryPrice>> {
+        index.map_or(Some(None), |index| {
+            let price = fields.get(index)?.parse().ok()?;
+            Some(Some(CategoryPrice::new(path.to_owned(), price, year)))
         })
     }
 }
@@ -167,6 +161,32 @@ mod tests {
     #[test]
     fn invalid_entry_column_in_file_name_rejects_the_file() {
         assert!(parse("2024_A-x,2,4,5.tsv", "A\tB\t1\t2\t3\n").is_none());
+    }
+
+    #[test]
+    fn file_name_with_missing_indices_rejects_the_file() {
+        for path in [
+            "2024_A-1,2,4.tsv",
+            "2024_A-1.tsv",
+            "2024_A.tsv",
+            "a-",
+            "202",
+        ] {
+            assert!(parse(path, "A\tB\t1\t2\t3\n").is_none(), "{path}");
+        }
+        assert!(parse("2024_A-0,2,4,5.tsv", "A\tB\t1\t2\t3\n").is_none());
+    }
+
+    #[test]
+    fn skips_rows_which_are_too_short() {
+        let items = parse(
+            "2024_A-1,2,4,5.tsv",
+            "\nA\nA\tB\nA\tC\t1\t2\nA\tD\t1\t2\t3\n",
+        )
+        .unwrap();
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].exit, "D");
     }
 
     #[test]
