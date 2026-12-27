@@ -190,6 +190,12 @@ impl eframe::App for TollApp {
                         ui.spinner();
                     }
                 }
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    ui.add_space(4.0);
+                    // Bottom-up: the first label is the lowest one.
+                    ui.weak(concat!("Built ", env!("BUILD_DATE")));
+                    ui.weak(concat!("v", env!("CARGO_PKG_VERSION")));
+                });
             });
         if refresh {
             self.refresh(ui.ctx());

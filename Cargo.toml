@@ -17,6 +17,9 @@ walkers = "0.68"
 waze-toll-model = { path = "crates/waze-toll-model" }
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
+[build-dependencies]
+chrono = "0.4"
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 env_logger = "0.11"
 ureq = "3.5.2"
